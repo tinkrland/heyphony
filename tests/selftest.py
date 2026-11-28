@@ -5771,6 +5771,157 @@ class TestThePumpOnARealCall(unittest.TestCase):
                         f"a quiet line recorded peak {quiet['peak']}: something is feeding the ears")
 
 
+class TestThePictureIsKeptWhileItStillExists(unittest.TestCase):
+    """a carrier url expires, so the bytes are taken at arrival and the row says what happened."""
+
+    def setUp(self):
+        from src.manage import media
+        self.media = media
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.inbox = self.tmp / "inbox.jsonl"
+        self.entry = {"id": "msg-1", "at": 1795852800, "sender": "+15551234567",
+                      "media": ["https://carrier.example/a.jpg"]}
+
+    def opener(self, body=b"\xff\xd8\xff", content_type="image/jpeg", status=200):
+        """a carrier's server, as a function: a stream that ends, a type, and an honest 404."""
+
+        class Reply:
+            def __init__(self):
+                self.status = status
+                self.headers = {"Content-Type": content_type}
+                self.buffer = io.BytesIO(body)
+
+            def read(self, size=-1):
+                return self.buffer.read(size)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *said):
+                return False
+
+        def transport(request, timeout=None):
+            if status >= 400:
+                raise urllib.error.HTTPError(request.full_url, status, "no", {}, None)
+            return Reply()
+
+        return transport
+
+    def test_keeping_is_the_default_and_one_variable_turns_it_off(self):
+        self.assertTrue(self.media.keep_on({}))
+        self.assertFalse(self.media.keep_on({"HEYPHONY_MEDIA": "link"}))
+        self.assertFalse(self.media.keep_on({"HEYPHONY_MEDIA": "off"}))
+
+    def test_the_bytes_land_in_the_day_the_text_arrived(self):
+        row = self.media.keep(self.entry, into=self.tmp / "media", opener=self.opener(),
+                              inbox_path=self.inbox)
+        self.assertEqual(len(row["kept"]), 1)
+        kept = row["kept"][0]
+        self.assertTrue(pathlib.Path(kept["path"]).is_file())
+        self.assertTrue(kept["path"].endswith("msg-1-0.jpg"))
+        self.assertEqual(kept["content_type"], "image/jpeg")
+        self.assertEqual(len(kept["sha256"]), 64)
+
+    def test_a_dead_url_is_written_down_and_never_raised(self):
+        row = self.media.keep(self.entry, into=self.tmp / "media",
+                              opener=self.opener(status=404), inbox_path=self.inbox)
+        self.assertEqual(row["kept"], [])
+        self.assertEqual(len(row["failed"]), 1)
+        self.assertIn("404", json.dumps(row["failed"]))
+
+    def test_the_record_lives_beside_the_inbox_it_belongs_to(self):
+        self.media.keep(self.entry, into=self.tmp / "media", opener=self.opener(), inbox_path=self.inbox)
+        self.assertTrue(self.media.sidecar(self.inbox).name.endswith(".media.jsonl"))
+        self.assertEqual(len(self.media.kept_for("msg-1", self.inbox)), 1)
+        self.assertEqual(self.media.kept_for("somebody-else", self.inbox), [])
+
+    def test_a_tampered_file_is_not_the_file_that_arrived(self):
+        row = self.media.keep(self.entry, into=self.tmp / "media", opener=self.opener(),
+                              inbox_path=self.inbox)
+        kept = row["kept"][0]
+        self.assertTrue(self.media.verify(kept["path"], kept["sha256"]))
+        pathlib.Path(kept["path"]).write_bytes(b"something else")
+        self.assertFalse(self.media.verify(kept["path"], kept["sha256"]))
+        self.assertFalse(self.media.verify(str(self.tmp / "gone.jpg"), kept["sha256"]))
+
+    def test_a_url_that_is_not_http_is_refused_before_any_download(self):
+        entry = dict(self.entry, media=["file:///etc/passwd"])
+        row = self.media.keep(entry, into=self.tmp / "media", opener=self.opener(), inbox_path=self.inbox)
+        self.assertEqual(row["kept"], [])
+        self.assertIn("http", json.dumps(row["failed"]))
+
+    def test_the_cap_is_a_cap(self):
+        entry = dict(self.entry, media=["https://carrier.example/big.jpg"])
+        row = self.media.keep(entry, into=self.tmp / "media", opener=self.opener(body=b"x" * 500),
+                              max_bytes=100, inbox_path=self.inbox)
+        self.assertEqual(row["kept"], [])
+
+    def test_the_plan_names_the_arrival_half_and_the_old_gap_is_gone(self):
+        plan = self.media.plan()
+        self.assertIn("at_arrival", plan)
+        self.assertIn("HEYPHONY_MEDIA", plan["at_arrival"]["env"])
+        self.assertIn("only_stored", plan["at_arrival"])
+        self.assertNotIn("fetch at read time or not at all", json.dumps(plan))
+
+    def post_one(self, store, policy, body):
+        from src.manage import catcher
+        import threading
+        import urllib.request
+        from http.server import HTTPServer
+        server = HTTPServer(("127.0.0.1", 0), catcher.make_handler(None, str(store), policy))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            request = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/",
+                                             data=json.dumps(body).encode(),
+                                             headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(request, timeout=20) as reply:
+                return json.loads(reply.read())
+        finally:
+            server.shutdown()
+
+    def test_the_catcher_keeps_after_the_row_and_never_instead_of_it(self):
+        """a carrier url that dies cannot cost the text: the row is written first, the picture after."""
+        from src.manage import allow
+        home = self.tmp / "home"
+        home.mkdir()
+        policy = dict(allow.default_policy(), mode="list", allow_numbers=["+15551234567"])
+        body = {"id": "m-9", "from": "+15551234567", "to": "+15550000000", "body": "look",
+                "media": ["https://carrier.example/dead.jpg"]}
+
+        def dead(request, timeout=None):
+            raise OSError("connection refused")
+
+        saved = self.media.OPENER
+        self.media.OPENER = dead
+        try:
+            said = self.post_one(home / "inbox.jsonl", policy, body)
+        finally:
+            self.media.OPENER = saved
+        self.assertTrue(said["stored"], said)
+        self.assertEqual(said["media"]["kept"], 0)
+        self.assertEqual(said["media"]["failed"], 1)
+        self.assertEqual(len(self.media.kept_for("m-9", home / "inbox.jsonl")), 0)
+
+    def test_the_catcher_stores_without_a_picture_when_keeping_is_off(self):
+        from src.manage import allow
+        home = self.tmp / "home2"
+        home.mkdir()
+        policy = dict(allow.default_policy(), mode="list", allow_numbers=["+15551234567"])
+        body = {"id": "m-10", "from": "+15551234567", "body": "look",
+                "media": ["https://carrier.example/a.jpg"]}
+        saved = os.environ.get("HEYPHONY_MEDIA")
+        os.environ["HEYPHONY_MEDIA"] = "link"
+        try:
+            said = self.post_one(home / "inbox.jsonl", policy, body)
+        finally:
+            if saved is None:
+                os.environ.pop("HEYPHONY_MEDIA", None)
+            else:
+                os.environ["HEYPHONY_MEDIA"] = saved
+        self.assertTrue(said["stored"])
+        self.assertIsNone(said["media"])
+
+
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
     result = unittest.TextTestRunner(verbosity=0).run(suite)

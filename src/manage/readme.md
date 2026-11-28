@@ -33,6 +33,24 @@ flowchart TD
 
 a refusal answers `200` with `stored: false` and the reason, not a `403`: a carrier that sees an error retries, and a retry storm of refused messages is worse than the refusal. the tally lives in `refused.jsonl` with the reason, the region and a shortened number, and never the body.
 
+## the picture that arrives with a text
+
+an mms never puts pixels in a webhook. it arrives as a text plus one or more urls on the carrier's own host, and
+those urls behave like any other file on somebody else's server: they expire in days, they can want the
+account's login, and they can be any size the sender felt like sending. so "the agent can see the screenshot"
+is three separate facts, and this folder only claims the middle one.
+
+the url is kept in the envelope, and the bytes are taken while the message is being stored, because a url
+fetched an hour later is a url that may already be dead. the fetch runs after the row is written, under an
+8MB cap, with the content type deciding the suffix and no guessing at the bytes. one folder per day under
+`~/.local/share/heyphony/media/`, and a sidecar beside the inbox that records what was kept, what failed, and
+the hash of each file, so `media check` can say whether the file on disk is still the file that arrived.
+
+what it does not do, stated because the gap is invisible otherwise: it does not authenticate to a carrier, so
+a url behind the account's login answers 401 and is written down as a 401. it does not read the picture,
+because fetching a jpeg is not describing it. and a kept voice note is still just a file: transcribing it is
+the transcript rail's job.
+
 ## the inbox, and what "unread" means
 
 `inbox/` has one page per kind of thing that arrives: texts, voicemail, missed calls. storage is a jsonl file, deduplicated by the provider's own id, because a retried webhook is not a second text. read state is a sidecar file next to it, because a provider webhook never says whether anyone looked, and pretending a delivery implies reading makes the question "is this new" unanswerable.

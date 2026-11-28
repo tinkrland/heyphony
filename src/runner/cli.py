@@ -440,10 +440,37 @@ def cmd_live(args):
 
 
 def cmd_media(args):
-    """the picture behind an mms: the url was kept, this fetches it, nothing reads it."""
-    from src.manage import media
+    """the picture behind an mms: kept when it lands, fetchable by hand, and never read here."""
+    from src.manage import media, inbox
     if args.action == "plan":
         _out(media.plan())
+        return 0
+    if args.action == "keep":
+        if args.value in ("on", "off"):
+            _out({"ok": True, "keep_on": args.value == "on", "env": f"{media.KEEP_ENV}={args.value}",
+                  "means": "this is a process setting: the catcher reads it on the next text it stores"})
+            return 0
+        if not args.id:
+            _out({"ok": False, "why": "name the message: heyphony media keep --id <message id>",
+                  "note": "a text keeps its media when it lands unless HEYPHONY_MEDIA=link"})
+            return 2
+        entry = next((row for row in inbox.read() if row.get("id") == args.id), None)
+        if entry is None:
+            _out({"ok": False, "why": f"no stored message with id {args.id}"})
+            return 1
+        if not entry.get("media"):
+            _out({"ok": True, "id": args.id, "kept": [], "why": "this message carried no media"})
+            return 0
+        _out(media.keep(entry, into=args.into))
+        return 0
+    if args.action == "check":
+        if not args.id:
+            _out({"ok": False, "why": "name the message: heyphony media check --id <message id>"})
+            return 2
+        kept = media.kept_for(args.id)
+        _out({"id": args.id, "kept": [dict(row, still_matches=media.verify(row["path"], row["sha256"]))
+                                      for row in kept],
+              "means": "still_matches is the file on disk against the hash taken when it was kept"})
         return 0
     if not args.url:
         _out({"ok": False, "why": "pass a url: heyphony media fetch --url https://... --into DIR"})
@@ -717,7 +744,8 @@ def build_parser():
     lv.add_argument("--language", help="the language to hold the call in")
     lv.set_defaults(func=cmd_live)
     md = sub.add_parser("media", help="the picture an mms carried: the url is kept, this fetches it")
-    md.add_argument("action", nargs="?", choices=["fetch", "plan"], default="fetch")
+    md.add_argument("action", nargs="?", choices=["fetch", "keep", "check", "plan"], default="fetch")
+    md.add_argument("value", nargs="?", help="on or off, for `media keep`")
     md.add_argument("--url", help="the media url from the message's `media` list")
     md.add_argument("--into", default=".", help="a directory to write the file into")
     md.add_argument("--id", help="the message id, so the file name says which message it belongs to")
