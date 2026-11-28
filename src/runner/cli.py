@@ -566,6 +566,32 @@ def cmd_lookup(args):
     return 0 if answer.get("ok", True) else 1
 
 
+def cmd_recording(args):
+    """off by default, and the answer says so before it says where the files would go."""
+    from src.manage import recording
+    policy = recording.load()
+    action = args.action
+    if action is None:
+        _out({"on": bool(policy.get("on")), "means": recording.explain(policy),
+              "actions": ["on", "off", "dir", "max"], "plan": recording.plan(policy),
+              "path": str(recording.policy_path())})
+        return 0
+    if action == "check":
+        if not args.value:
+            _out({"usage": "heyphony recording check <call-id> --at 2026-11-28T09:00"})
+            return 1
+        at = args.at or "1970-01-01"
+        _out(recording.decide(args.value, at, policy))
+        return 0
+    changed, note = recording.apply(policy, action, args.value)
+    if not note.get("ok"):
+        _out(note)
+        return 2
+    path = recording.save(changed)
+    _out({**note, "means": recording.explain(changed), "saved": str(path)})
+    return 0
+
+
 def cmd_transcript(args):
     """the words of a call: an ear is chosen, the rail's consent is checked, and the row is stored."""
     from src.manage import transcript
@@ -867,6 +893,11 @@ def build_parser():
                     help="`eval` runs the labelled fixtures instead of a number")
     lk.set_defaults(func=cmd_lookup)
 
+    rc = sub.add_parser("recording", help="the audio of a call: off by default, and where it would go")
+    rc.add_argument("action", nargs="?", help="on|off|dir|max|check, or nothing to show")
+    rc.add_argument("value", nargs="?", help="the value for the action, or the call id for check")
+    rc.add_argument("--at", default=None, help="the call time, for `check`")
+    rc.set_defaults(func=cmd_recording)
     tr = sub.add_parser("transcript", help="the words of a call, stored beside the texts around it")
     tr.add_argument("action", nargs="?", help="list|show|add|prune|ears, or nothing to show")
     tr.add_argument("--call", default=None, help="the call id the row belongs to")

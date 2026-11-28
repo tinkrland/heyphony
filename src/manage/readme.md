@@ -27,6 +27,18 @@ flowchart TD
 
 `turnedon/` and `turnedoff/` are not modules, they are the two routing worlds, and each has its own page because the difference is not a setting. when the host is up, texts are posted to a url this host is serving and calls ring a client this host is running. when it is down, a vendor with carrier side forwarding emails the text and the voicemail, and a vendor without it holds nothing, so the message is simply gone. the per vendor table is in `turnedoff/readme.md` and the data behind it is `../providers.py`.
 
+## the audio, kept only when somebody turned it on
+
+`recording.py` owns two things and refuses a third. it decides whether a call is kept, and where the file
+lands: one file per call, dated by the day, under `~/.local/share/heyphony/recordings` unless a directory is
+named, and a second call with the same id gets its own file rather than replacing the first. what it does not
+do is capture anything, because the client holding the call already owns that stream, and recording and
+transcription read the same capture rather than decoding a call twice.
+
+off is the default and it is not a setting a person has to find. with recording off nothing is captured,
+nothing is claimed, and a transcript of that call is not storable, because `transcript.consent` reads this
+policy rather than assuming somebody was told. turning it on is one switch, and it is the same switch.
+
 ## the words of a call, and the ear that heard them
 
 a call produced audio and then a row saying it happened. `transcript.py` is the trace: one jsonl row per

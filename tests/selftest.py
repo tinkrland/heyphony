@@ -5991,6 +5991,110 @@ class TestTheTranscriptCommand(unittest.TestCase):
         self.assertIn("`heyphony transcript", page)
 
 
+class TestTheAudioIsOffUntilSomebodySays(unittest.TestCase):
+    """recording is off by default, and the switch that turns it on is the one the transcript reads."""
+
+    def setUp(self):
+        from src.manage import recording, transcript
+        self.recording, self.transcript = recording, transcript
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+
+    def policy(self, **kw):
+        return dict(self.recording.default_policy(), **kw)
+
+    def test_off_is_the_default_and_it_says_so_first(self):
+        said = self.recording.decide("call-1", "2026-11-28T09:00", self.policy())
+        self.assertFalse(said["record"])
+        self.assertIsNone(said["path"])
+        self.assertIn("off", said["why"])
+        self.assertIn("default", self.recording.explain(self.policy()))
+
+    def test_on_names_a_path_dated_by_the_day(self):
+        said = self.recording.decide("call-1", "2026-11-28T09:00", self.policy(on=True))
+        self.assertTrue(said["record"])
+        self.assertTrue(said["path"].endswith("2026-11-28/call-1.wav"))
+        self.assertEqual(said["max_minutes"], 60)
+
+    def test_a_second_call_with_the_same_id_never_replaces_the_first(self):
+        base = self.tmp / "rec"
+        policy = self.policy(on=True, dir=str(base))
+        first = self.recording.path_for("call-1", "2026-11-28T09:00", policy)
+        first.parent.mkdir(parents=True, exist_ok=True)
+        first.write_bytes(b"RIFF")
+        second = self.recording.path_for("call-1", "2026-11-28T10:00", policy)
+        self.assertNotEqual(first, second)
+        self.assertTrue(second.name.startswith("call-1-2."))
+        self.assertEqual(first.read_bytes(), b"RIFF")
+
+    def test_a_provider_id_cannot_walk_out_of_the_folder(self):
+        name = self.recording.safe_name("../../etc/passwd")
+        self.assertNotIn("/", name)
+        self.assertNotIn("..", name)
+        self.assertNotIn(".", name.split(".")[0] or ".")
+
+    def test_a_named_directory_is_honoured_and_expanded(self):
+        policy = self.policy(on=True, dir="~/somewhere")
+        self.assertIn("somewhere", str(self.recording.base_dir(policy)))
+
+    def test_a_maximum_of_zero_is_refused_rather_than_read_as_off(self):
+        policy, note = self.recording.apply(self.policy(), "max", "0")
+        self.assertFalse(note["ok"])
+        self.assertEqual(policy["max_minutes"], 60)
+
+    def test_a_broken_file_leaves_recording_off(self):
+        path = self.tmp / "rec.json"
+        path.write_text("{not json")
+        self.assertFalse(self.recording.load(path)["on"])
+        self.assertTrue(self.recording.load(path)["broken"])
+
+    def test_the_policy_file_is_private(self):
+        path = self.recording.save(self.policy(on=True), self.tmp / "r.json")
+        self.assertEqual(oct(path.stat().st_mode & 0o777), "0o600")
+
+    def test_the_transcript_refuses_what_the_recorder_did_not_keep(self):
+        """the two files agree: with recording off, no call said it was recorded, so no row is storable."""
+        said = self.recording.decide("call-1", "2026-11-28T09:00", self.policy())
+        ok, why = self.transcript.consent(said["record"])
+        self.assertFalse(ok)
+        self.assertIn("nobody was told", why)
+        ok, _ = self.transcript.consent(self.recording.decide("call-1", "2026-11-28T09:00",
+                                                              self.policy(on=True))["record"])
+        self.assertTrue(ok)
+
+    def test_the_lever_is_the_clients_capture_not_ours(self):
+        plan = self.recording.plan(self.policy(on=True))
+        self.assertIn("client", plan["lever"])
+        self.assertIn("one capture", plan["same_capture"])
+        self.assertIn("not this one", plan["not_claimed"])
+
+    def test_the_refusals_name_the_traps(self):
+        for key in ("record-by-default", "overwrite-a-file", "keep-forever", "silent-claim"):
+            self.assertIn(key, self.recording.REFUSED)
+
+    def test_the_page_names_the_file_and_the_default(self):
+        text = (ROOT / "src" / "manage" / "readme.md").read_text()
+        self.assertIn("recording.py", text)
+        self.assertIn("off is the default", text)
+        self.assertNotIn("\u2014", text)
+
+    def test_the_command_is_indexed(self):
+        text = (ROOT / "src" / "setup" / "commands" / "readme.md").read_text()
+        self.assertIn("`heyphony recording", text)
+
+    def test_the_bare_verb_shows_the_plan_without_touching_disk(self):
+        code, out = self.run_cli(["recording"])
+        self.assertEqual(code, 0)
+        said = json.loads(out)
+        self.assertFalse(said["on"])
+        self.assertIn("lever", said["plan"])
+
+    def run_cli(self, argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = telephony_cli.main(argv)
+        return code, out.getvalue()
+
+
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
     result = unittest.TextTestRunner(verbosity=0).run(suite)
