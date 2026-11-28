@@ -375,25 +375,27 @@ def cmd_allow(args):
     return 0
 
 
-def cmd_dnd(args):
-    """show the quiet hours policy, or make one edit to it."""
-    from src.manage import dnd
-    policy = dnd.load()
-    if args.action is None:
-        _out({"policy": policy, "means": dnd.explain(policy), "modes": list(dnd.MODES),
-              "channels": list(dnd.CHANNELS), "actions": list(dnd.ACTIONS),
-              "refused": dnd.REFUSED, "path": str(dnd.policy_path())})
+def cmd_fdn(args):
+    """the fixed dial numbers: one list, no modes, and nothing that can widen it."""
+    from src.manage import fdn
+    if not getattr(args, "action", None):
+        policy = fdn.load()
+        _out({"policy": policy, "means": fdn.explain(policy), "refuses": fdn.REFUSED,
+              "directions": list(fdn.DIRECTIONS), "path": str(fdn.policy_path()),
+              "usage": "heyphony fdn on | off | direction incoming|both | add +1... | remove +1... | clear | check +1..."})
         return 0
     if args.action == "check":
-        _out(dnd.decide(args.value, args.channel or "texts", policy))
-        return 0
-    changed, note = dnd.apply(policy, args.action, args.value)
-    if not note["ok"]:
-        _out(note)
-        return 2
-    path = dnd.save(changed)
-    _out({**note, "means": dnd.explain(changed), "saved": str(path)})
-    return 0
+        if not getattr(args, "value", None):
+            _out({"ok": False, "why": "fdn check needs a number"})
+            return 1
+        allowed, why = fdn.decide(args.value, "incoming")
+        _out({"number": args.value, "allowed": allowed, "why": why, "means": fdn.explain()})
+        return 0 if allowed else 1
+    policy, said = fdn.apply(fdn.load(), args.action, getattr(args, "value", None))
+    if said.get("ok"):
+        fdn.save(policy)
+    _out(dict(said, policy=policy, means=fdn.explain(policy)))
+    return 0 if said.get("ok") else 2
 
 
 def cmd_waiting(args):
@@ -446,8 +448,18 @@ def cmd_bar(args):
 
 
 def _barring_stop(number):
-    """the outgoing half of barring, asked once before anything leaves the machine."""
-    from src.manage import barring
+    """what stops a number leaving this machine, asked once, before anything is dialled.
+
+    the fixed dial list is asked first, because it is the narrower list: if fdn is in force for both
+    directions and this number is not on it, that is the reason, not a barring class."""
+    from src.manage import barring, fdn
+    try:
+        fixed = fdn.barred(number, fdn.load())
+    except Exception:
+        fixed = {"blocked": False}
+    if fixed.get("blocked"):
+        return {"sent": False, "placed": False, "blocked": True, "class": "fdn", "why": "fdn: " + fixed["why"],
+                "means": "the fixed dial list stopped this before it left: `heyphony fdn` shows the list"}
     try:
         said = barring.barred(number, "outgoing", barring.load())
     except Exception:
@@ -838,11 +850,11 @@ def build_parser():
     i.set_defaults(func=cmd_inbox)
     w = sub.add_parser("serve"); w.add_argument("--port", type=int, default=8099)
     w.add_argument("--token"); w.set_defaults(func=cmd_serve)
-    dn = sub.add_parser("dnd", help="quiet hours: what is held back, and by which lever")
-    dn.add_argument("action", nargs="?", help="mode|action|hours|channel|allow-listed|check, or nothing to show")
-    dn.add_argument("value", nargs="?", help="the value for the action")
-    dn.add_argument("--channel", default=None, help="calls|texts|voicemail, for `check`")
-    dn.set_defaults(func=cmd_dnd)
+    fd = sub.add_parser("fdn", help="the fixed dial numbers: a list nothing else can widen")
+    fd.add_argument("action", nargs="?",
+                    help="on|off|direction|add|remove|clear|check, or nothing to show")
+    fd.add_argument("value", nargs="?", help="the number for add, remove or check, or the direction")
+    fd.set_defaults(func=cmd_fdn)
     wt = sub.add_parser("waiting", help="what a second call does while the first one is up")
     wt.add_argument("action", nargs="?", help="mode|plan|check, or nothing to show")
     wt.add_argument("value", nargs="?", help="the mode, or the second caller for `check`")

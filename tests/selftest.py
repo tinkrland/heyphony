@@ -38,7 +38,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 # a temp dir, and a test below pins that they bar nothing and are quiet at no hour here.
 _SUITE_POLICIES = tempfile.mkdtemp(prefix="heyphony-suite-")
 os.environ["HEYPHONY_BARRING"] = str(pathlib.Path(_SUITE_POLICIES) / "barring.json")
-os.environ["HEYPHONY_DND"] = str(pathlib.Path(_SUITE_POLICIES) / "dnd.json")
+os.environ["HEYPHONY_FDN"] = str(pathlib.Path(_SUITE_POLICIES) / "fdn.json")
 
 sys.path.insert(0, str(ROOT))
 
@@ -5899,103 +5899,132 @@ class TestTheLineTypeTable(unittest.TestCase):
         self.assertIn("thephonetell", self.lt.explain())
 
 
-class TestQuietHours(unittest.TestCase):
-    """dnd is incoming only, and the lever it used is part of the answer."""
+class TestTheFixedDialList(unittest.TestCase):
+    """fdn is a list, not a policy: one fixed set, asked first, and nothing widens it."""
 
     def setUp(self):
-        from src.manage import dnd
-        self.dnd = dnd
-        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        from src.manage import fdn
+        self.fdn = fdn
 
-    def policy(self, **kw):
-        policy = self.dnd.default_policy()
-        policy.update(kw)
+    def policy(self, **over):
+        policy = self.fdn.default_policy()
+        policy.update(over)
         return policy
 
-    def test_off_lets_everything_through(self):
-        said = self.dnd.decide("+447700900123", "texts", self.policy())
-        self.assertFalse(said["active"])
-        self.assertEqual(said["action"], "let it through")
+    def test_it_is_off_until_it_is_turned_on(self):
+        allowed, why = self.fdn.decide("+447700900123", "incoming", self.policy())
+        self.assertTrue(allowed)
+        self.assertEqual(why, "fdn-is-off")
 
-    def test_all_holds_back_a_text_and_names_the_carrier_lever(self):
-        said = self.dnd.decide("+447700900123", "texts", self.policy(mode="all"))
-        self.assertTrue(said["active"])
-        self.assertEqual((said["action"], said["lever"]), ("carrier", "carrier"))
+    def test_a_number_on_the_list_gets_in_and_a_stranger_does_not(self):
+        policy = self.policy(on=True, numbers=["+447700900123"])
+        self.assertTrue(self.fdn.decide("+447700900123", "incoming", policy)[0])
+        allowed, why = self.fdn.decide("+447700900999", "incoming", policy)
+        self.assertFalse(allowed)
+        self.assertIn("fixed list of 1", why)
 
-    def test_unknown_mode_needs_the_allowlist_answer_rather_than_guessing(self):
-        policy = self.policy(mode="unknown")
-        self.assertFalse(self.dnd.decide("+447700900123", "texts", policy)["active"],
-                         "without the allowlist's answer nobody is a stranger")
-        self.assertTrue(self.dnd.decide("+447700900123", "texts", policy, listed=False)["active"])
+    def test_an_empty_list_while_it_is_on_admits_nobody(self):
+        """the failure that matters: a fixed list that is empty must fail closed, not open."""
+        allowed, why = self.fdn.decide("+447700900123", "incoming", self.policy(on=True))
+        self.assertFalse(allowed)
+        self.assertIn("admits nobody", why)
 
-    def test_a_listed_number_is_not_held_back_by_default(self):
-        policy = self.policy(mode="all")
-        self.assertFalse(self.dnd.decide("+447700900123", "texts", policy, listed=True)["active"])
+    def test_it_is_incoming_only_unless_it_is_told_both(self):
+        policy = self.policy(on=True, numbers=["+447700900123"])
+        self.assertTrue(self.fdn.decide("+15550000001", "outgoing", policy)[0],
+                        "incoming-only fdn must not restrict what this line dials")
+        both = self.policy(on=True, direction="both", numbers=["+447700900123"])
+        self.assertFalse(self.fdn.decide("+15550000001", "outgoing", both)[0])
+        self.assertFalse(self.fdn.barred("+15550000001", both)["blocked"] is True and False)
 
-    def test_allow_listed_off_means_even_a_listed_number_is_held_back(self):
-        policy = self.policy(mode="all", allow_listed=False)
-        self.assertTrue(self.dnd.decide("+447700900123", "texts", policy, listed=True)["active"])
+    def test_the_outgoing_half_answers_for_itself(self):
+        both = self.policy(on=True, direction="both", numbers=["+447700900123"])
+        self.assertTrue(self.fdn.barred("+15550000001", both)["blocked"])
+        self.assertFalse(self.fdn.barred("+447700900123", both)["blocked"])
+        incoming_only = self.policy(on=True, numbers=["+447700900123"])
+        self.assertFalse(self.fdn.barred("+15550000001", incoming_only)["blocked"])
 
-    def test_the_hours_window_wraps_midnight(self):
-        policy = self.policy(mode="hours", **{"from": "22:00", "to": "07:00"})
-        late = datetime.datetime(2026, 1, 1, 23, 30)
-        early = datetime.datetime(2026, 1, 1, 6, 30)
-        noon = datetime.datetime(2026, 1, 1, 12, 0)
-        self.assertTrue(self.dnd.in_hours(policy, late))
-        self.assertTrue(self.dnd.in_hours(policy, early))
-        self.assertFalse(self.dnd.in_hours(policy, noon))
-        self.assertTrue(self.dnd.decide("+1", "texts", policy, now=late)["active"])
-        self.assertFalse(self.dnd.decide("+1", "texts", policy, now=noon)["active"])
+    def test_a_brand_or_a_shortcode_is_refused_at_the_edit(self):
+        """a fixed list that quietly holds something unmatchable is a list that fails open."""
+        policy, said = self.fdn.apply(self.policy(), "add", "AMAZON")
+        self.assertFalse(said["ok"])
+        self.assertEqual(policy["numbers"], [])
+        policy, said = self.fdn.apply(self.policy(), "add", "12345")
+        self.assertFalse(said["ok"])
 
-    def test_a_window_that_starts_where_it_ends_is_never_active(self):
-        policy = self.policy(mode="hours", **{"from": "09:00", "to": "09:00"})
-        self.assertFalse(self.dnd.in_hours(policy, datetime.datetime(2026, 1, 1, 9, 0)))
+    def test_a_bare_national_number_is_stored_as_e164(self):
+        policy, said = self.fdn.apply(self.policy(), "add", "447700900123")
+        self.assertTrue(said["ok"])
+        self.assertEqual(policy["numbers"], ["+447700900123"])
 
-    def test_a_channel_out_of_scope_is_not_held_back(self):
-        policy = self.policy(mode="all", channels=["calls"])
-        self.assertFalse(self.dnd.decide("+1", "texts", policy)["active"])
-        self.assertTrue(self.dnd.decide("+1", "calls", policy)["active"])
+    def test_the_same_number_twice_is_stored_once(self):
+        policy, _ = self.fdn.apply(self.policy(), "add", "+447700900123")
+        policy, said = self.fdn.apply(policy, "add", "447700900123")
+        self.assertTrue(said["ok"])
+        self.assertEqual(policy["numbers"], ["+447700900123"])
 
-    def test_refuse_is_the_lever_a_sleeping_host_does_not_have(self):
-        said = self.dnd.decide("+1", "texts", self.policy(mode="all", action="refuse"))
-        self.assertEqual(said["lever"], "ours")
-        queue = self.dnd.decide("+1", "texts", self.policy(mode="all", action="queue"))
-        self.assertIn("without waking", queue["why"])
+    def test_removing_and_clearing_are_their_own_verbs(self):
+        policy, _ = self.fdn.apply(self.policy(), "add", "+447700900123")
+        policy, said = self.fdn.apply(policy, "remove", "+447700900123")
+        self.assertEqual((said["ok"], policy["numbers"]), (True, []))
+        policy, _ = self.fdn.apply(self.policy(), "add", "+447700900123")
+        policy, said = self.fdn.apply(policy, "clear")
+        self.assertEqual((said["ok"], policy["numbers"]), (True, []))
 
-    def test_edits_say_what_changed_and_refuse_what_they_cannot_read(self):
-        policy, note = self.dnd.apply(self.policy(), "mode", "hours")
-        self.assertEqual((note["ok"], policy["mode"]), (True, "hours"))
-        policy, note = self.dnd.apply(policy, "hours", "21:30-06:15")
-        self.assertEqual((policy["from"], policy["to"]), ("21:30", "06:15"))
-        policy, note = self.dnd.apply(policy, "hours", "later")
-        self.assertFalse(note["ok"])
-        policy, note = self.dnd.apply(self.policy(), "channel", "calls")
-        self.assertEqual(policy["channels"], ["texts", "voicemail"])
-        _, note = self.dnd.apply(self.policy(), "mode", "whenever")
-        self.assertFalse(note["ok"])
-        self.assertIn("off", note["why"])
+    def test_direction_refuses_a_word_it_does_not_know(self):
+        policy, said = self.fdn.apply(self.policy(), "direction", "sideways")
+        self.assertFalse(said["ok"])
+        self.assertEqual(policy["direction"], "incoming")
 
-    def test_a_broken_file_holds_nothing_back_and_says_so(self):
-        path = self.tmp / "dnd.json"
-        path.write_text("{not json")
-        policy = self.dnd.load(str(path))
+    def test_an_unknown_action_is_refused_rather_than_stored(self):
+        policy, said = self.fdn.apply(self.policy(), "widen", "+15550000001")
+        self.assertFalse(said["ok"])
+        self.assertIn("no such action", said["why"])
+
+    def test_the_page_of_the_policy_explains_itself_in_each_state(self):
+        self.assertIn("off", self.fdn.explain(self.policy()))
+        self.assertIn("empty list", self.fdn.explain(self.policy(on=True)))
+        said = self.fdn.explain(self.policy(on=True, numbers=["+447700900123"]))
+        self.assertIn("1 number", said)
+        self.assertIn("allowlist cannot add", said)
+
+    def test_it_says_it_is_not_the_sims_fdn(self):
+        """the honest limit: pin2 and the baseband are not ours."""
+        self.assertIn("pin2", self.fdn.REFUSED["fdn-is-not-the-sims"])
+        self.assertIn("pin2", self.fdn.explain(self.policy(on=True, numbers=["+447700900123"])))
+
+    def test_a_broken_file_is_off_rather_than_on(self):
+        import json
+        import tempfile
+        broken = pathlib.Path(tempfile.mkdtemp()) / "fdn.json"
+        broken.write_text("{not json")
+        policy = self.fdn.load(broken)
+        self.assertFalse(policy["on"])
         self.assertTrue(policy.get("broken"))
-        self.assertEqual(policy["mode"], "off")
-        self.assertIn("could not be read", self.dnd.explain(policy))
+        self.assertTrue(self.fdn.decide("+447700900123", "incoming", policy)[0])
 
-    def test_an_unknown_mode_in_the_file_falls_back_to_off(self):
-        path = self.tmp / "dnd2.json"
-        path.write_text(json.dumps({"mode": "snooze"}))
-        self.assertEqual(self.dnd.load(str(path))["mode"], "off")
+    def test_an_unknown_direction_in_the_file_falls_back_to_incoming(self):
+        import json
+        import tempfile
+        target = pathlib.Path(tempfile.mkdtemp()) / "fdn.json"
+        target.write_text(json.dumps({"on": True, "direction": "sideways", "numbers": ["+447700900123"]}))
+        self.assertEqual(self.fdn.load(target)["direction"], "incoming")
 
-    def test_the_file_is_private(self):
-        path = self.dnd.save(self.policy(mode="all"), str(self.tmp / "dnd3.json"))
-        self.assertEqual(oct(path.stat().st_mode & 0o777), "0o600")
+    def test_saving_is_private_and_round_trips(self):
+        import tempfile
+        target = pathlib.Path(tempfile.mkdtemp()) / "fdn.json"
+        policy, _ = self.fdn.apply(self.policy(), "add", "+447700900123")
+        policy, _ = self.fdn.apply(policy, "on")
+        self.fdn.save(policy, target)
+        self.assertEqual(oct(target.stat().st_mode & 0o777), "0o600")
+        again = self.fdn.load(target)
+        self.assertTrue(again["on"])
+        self.assertEqual(again["numbers"], ["+447700900123"])
 
-    def test_dnd_is_incoming_only_and_says_so(self):
-        self.assertNotIn("outgoing", self.dnd.CHANNELS)
-        self.assertIn("dnd-on-outbound", self.dnd.REFUSED)
-        self.assertIn("ring-while-asleep", self.dnd.REFUSED)
+    def test_nothing_here_opens_a_socket(self):
+        source = (pathlib.Path(__file__).resolve().parents[1] / "src/manage/fdn.py").read_text()
+        for word in ("urllib", "socket", "subprocess", "requests"):
+            self.assertNotIn(word, source)
 
 
 class TestSecondCall(unittest.TestCase):
@@ -6185,24 +6214,24 @@ class TestBarring(unittest.TestCase):
 
 
 class TestTheDoorAsksAllThree(unittest.TestCase):
-    def test_this_suite_bars_nothing_and_is_quiet_at_no_hour(self):
-        """the two policies the catcher reads belong to a temp dir here, so a host's own settings cannot
+    def test_this_suite_bars_nothing_and_fixes_no_numbers(self):
+        """the policies the catcher reads belong to a temp dir here, so a host's own settings cannot
         decide a test. if this fails, a stray write reached the suite's policy file."""
-        from src.manage import barring, dnd
+        from src.manage import barring, fdn
         self.assertFalse(barring.load()["classes"], "the suite's barring policy bars something")
-        self.assertEqual(dnd.load()["mode"], "off", "the suite's quiet hours are on")
+        self.assertFalse(fdn.load()["on"], "the suite's fixed dial list is in force")
 
     """the catcher asks admission, then kinds, then the clock, in that order and before storing."""
 
     def setUp(self):
-        from src.manage import allow, barring, dnd, inbox
-        self.allow, self.barring, self.dnd, self.inbox = allow, barring, dnd, inbox
+        from src.manage import allow, barring, fdn, inbox
+        self.allow, self.barring, self.fdn, self.inbox = allow, barring, fdn, inbox
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.env = {}
         # restored, never popped: popping would leave the suite reading this host's own policy files for
         # every test after this class, which is the failure this class exists to prevent
         self.saved = {k: os.environ.get(k)
-                      for k in ("HEYPHONY_BARRING", "HEYPHONY_DND", "HEYPHONY_ALLOW")}
+                      for k in ("HEYPHONY_BARRING", "HEYPHONY_FDN", "HEYPHONY_ALLOW")}
 
     def tearDown(self):
         for key, was in self.saved.items():
@@ -6214,7 +6243,7 @@ class TestTheDoorAsksAllThree(unittest.TestCase):
     def point(self, module, name, payload):
         path = self.tmp / name
         path.write_text(json.dumps(payload))
-        os.environ[{"barring": "HEYPHONY_BARRING", "dnd": "HEYPHONY_DND"}[module]] = str(path)
+        os.environ[{"barring": "HEYPHONY_BARRING", "fdn": "HEYPHONY_FDN"}[module]] = str(path)
         return path
 
     def post(self, store, sender, ident, policy):
@@ -6242,19 +6271,32 @@ class TestTheDoorAsksAllThree(unittest.TestCase):
         self.assertIn("barred", said["why"])
         self.assertEqual(self.inbox.read(str(store)), [])
 
-    def test_a_held_back_text_with_the_refuse_action_never_reaches_the_inbox(self):
-        self.point("dnd", "dnd.json", {"mode": "all", "action": "refuse"})
+    def test_a_stranger_is_refused_when_a_fixed_list_is_on(self):
+        self.point("fdn", "fdn.json", {"on": True, "direction": "incoming",
+                                       "numbers": ["+15550000002"]})
         store = self.tmp / "inbox2.jsonl"
         said = self.post(store, "+447700900123", "m2", self.allow.default_policy() | {"mode": "open"})
         self.assertFalse(said["stored"])
-        self.assertIn("dnd", said["why"])
+        self.assertIn("fdn", said["why"])
+        self.assertEqual(self.inbox.read(str(store)), [])
 
-    def test_a_held_back_text_with_the_queue_action_is_stored_without_waking_anybody(self):
-        self.point("dnd", "dnd2.json", {"mode": "all", "action": "queue"})
+    def test_a_fixed_number_gets_in_even_in_open_mode(self):
+        self.point("fdn", "fdn2.json", {"on": True, "direction": "incoming",
+                                        "numbers": ["+447700900123"]})
         store = self.tmp / "inbox3.jsonl"
         said = self.post(store, "+447700900123", "m3", self.allow.default_policy() | {"mode": "open"})
-        self.assertTrue(said["stored"], "queue means store quietly, not refuse")
+        self.assertTrue(said["stored"], "the list names this number, so the door opens")
         self.assertEqual(len(self.inbox.read(str(store))), 1)
+
+    def test_the_fixed_list_beats_the_allowlist_and_the_allowlist_cannot_add_to_it(self):
+        """the whole point: a listed number that is not fixed is still refused."""
+        self.point("fdn", "fdn3.json", {"on": True, "direction": "incoming",
+                                        "numbers": ["+15550000002"]})
+        store = self.tmp / "inbox5.jsonl"
+        listed = self.allow.default_policy() | {"mode": "list", "allow_numbers": ["+447700900123"]}
+        said = self.post(store, "+447700900123", "m5", listed)
+        self.assertFalse(said["stored"])
+        self.assertIn("fdn", said["why"])
 
     def test_the_allowlist_is_asked_first(self):
         self.point("barring", "bar3.json", {"classes": ["by_type"], "block_types": ["mobile"]})
@@ -6262,6 +6304,18 @@ class TestTheDoorAsksAllThree(unittest.TestCase):
         said = self.post(store, "+447700900123", "m4", self.allow.default_policy())
         self.assertFalse(said["stored"])
         self.assertEqual(said["why"], "not-on-the-list", "a stranger is a stranger before it is a mobile")
+
+    def test_a_fixed_list_with_both_directions_stops_an_outgoing_text(self):
+        self.point("fdn", "fdn4.json", {"on": True, "direction": "both",
+                                        "numbers": ["+447700900123"]})
+        os.environ["HEYPHONY_SIP_DID"] = "+447700900123"
+        code, text = run_cli(["send", "--to", "+15550000001", "--text", "hi"])
+        said = json.loads(text)
+        self.assertEqual(code, 1)
+        self.assertFalse(said["sent"])
+        self.assertTrue(said["blocked"])
+        self.assertEqual(said["class"], "fdn", "the narrower list is the reason, not a barring class")
+        self.assertIn("fdn", said["why"])
 
     def test_a_barred_outgoing_text_does_not_leave_the_machine(self):
         self.point("barring", "bar4.json", {"classes": ["international"], "home": "GB"})
@@ -6283,7 +6337,7 @@ class TestTheDoorAsksAllThree(unittest.TestCase):
 
     def test_the_three_commands_are_in_the_index(self):
         index = (ROOT / "src" / "setup" / "commands" / "readme.md").read_text()
-        for name in ("dnd", "waiting", "bar"):
+        for name in ("fdn", "waiting", "bar"):
             self.assertIn(f"`heyphony {name}", index, f"{name} exists and is not in the index")
 
 

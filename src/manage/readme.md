@@ -50,7 +50,7 @@ beside it, and each answers a question the allowlist is not the right instrument
 | --- | --- | --- | --- |
 | `allow` | is this sender admitted at all | `allow.py` | closed: `list` with an empty list |
 | `barring` | is this kind of traffic welcome here | `barring.py` | open: nothing is barred |
-| `dnd` | is this hour a bad time for the ones who are admitted | `dnd.py` | off: nothing is held back |
+| `fdn` | is this number on the fixed list, whatever the allowlist says | `fdn.py` | off: the allowlist decides alone |
 
 the catcher asks all three before a message is written down, in that order, and it reloads each policy per
 message so an edit lands on the next text rather than the next restart. the outgoing rails ask barring
@@ -88,20 +88,23 @@ needs a carrier fact this build cannot see. both are declared, both are reported
 `unenforced`, and neither pretends to work. the alternative, a class that quietly does nothing, is worse
 than a class that is missing.
 
-### dnd names the lever, because only one of them survives a sleeping host
+### fdn is a list, and a list has no modes
 
-    carrier   forward to voicemail at the carrier, or the carrier's own do-not-disturb. the phone stops
-              ringing and the host can be off. this is a forwarding rule, which lives on `new`.
-    ours      we do not answer and we do not notify. the caller hears ringback until the carrier gives up,
-              because a program that is not running cannot tell a switchboard anything.
+the allowlist answers "who is welcome" with modes, countries and toggles. fdn answers a narrower question:
+is this number one of the fixed ones. it is asked first, it wins over the allowlist, and the allowlist
+cannot add to it, because a list another policy can extend is not fixed. an empty list while it is on
+admits nobody.
 
-so the default action is `carrier`, `refuse` exists for a host that is awake and wants the caller to hear
-a polite no, and `queue` stores the message without waking anybody. every answer says which one it used.
+on a sim, fdn is written with pin2 and enforced by the baseband, and it gates what the handset dials.
+there is no sim here, so the same list is held at the door on the side a process can hold: arrivals,
+with `direction both` offered for the other half of the idea. `heyphony fdn` says which of the two it is
+doing, and refuses a brand or a shortcode at the edit, because a fixed list that quietly holds something
+unmatchable is a list that fails open.
 
-    heyphony dnd mode hours
-    heyphony dnd hours 22:00-07:00
-    heyphony dnd action queue
-    heyphony dnd check +447700900123 --channel texts
+    heyphony fdn add +447700900123
+    heyphony fdn on
+    heyphony fdn direction both
+    heyphony fdn check +447700900123
 
 ### a second call has three behaviours and one lie
 

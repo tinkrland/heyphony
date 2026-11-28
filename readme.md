@@ -354,9 +354,8 @@ names the lever it actually has.
     heyphony bar class all_incoming            # nothing arrives
     heyphony bar block-type mobile             # the regulator's table, not a guess
     heyphony bar block-virtual on              # the ranges designated for location-independent services
-    heyphony dnd mode hours
-    heyphony dnd hours 22:00-07:00             # the caller hears ringback, or voicemail: the answer
-                                               # says which lever did it
+    heyphony fdn add +447700900123             # the fixed dial numbers, and nothing else arrives
+    heyphony fdn on                            # the allowlist cannot add to this list
     heyphony waiting mode wait                 # 486, 180 Ringing, or a second call answered
 
 barring is opt-in because the allowlist is already closed, a class this build cannot enforce is reported
