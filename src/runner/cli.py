@@ -566,6 +566,54 @@ def cmd_lookup(args):
     return 0 if answer.get("ok", True) else 1
 
 
+def cmd_callback(args):
+    """a promise with an hour on it: who to call, when it is owed, and what happened."""
+    from src.manage import callback
+    action = args.action
+    if action is None:
+        rows = callback.load()
+        _out({"means": callback.explain(rows), "actions": ["add", "list", "due", "mark", "cancel"],
+              "statuses": list(callback.STATUSES), "refused": callback.REFUSED,
+              "path": str(callback.rows_path())})
+        return 0
+    if action == "add":
+        row, note = callback.add(args.to, args.at, note=args.note, tz=args.tz)
+        if not note.get("ok"):
+            _out(note)
+            return 2
+        _out({**note, "row": row})
+        return 0
+    if action == "list":
+        rows = callback.load()
+        _out({"means": callback.explain(rows), "rows": rows})
+        return 0
+    if action == "due":
+        owed = callback.due()
+        late = callback.overdue()
+        said = {"due": owed, "overdue": late,
+                "means": "due is what this hour owes; overdue is what the host slept through and has not "
+                         "answered, so it is reported rather than dropped"}
+        if args.place and owed:
+            placed = []
+            for row in owed:
+                ok, answer = callback.place(row)
+                callback.mark(row["id"], "placed" if ok else "missed")
+                placed.append({"id": row["id"], "to": row["to"], "placed": ok, "said": answer})
+            said["placed"] = placed
+        _out(said)
+        return 0
+    if action == "mark":
+        row, note = callback.mark(args.value, args.status or "placed")
+        _out(note if not note.get("ok") else {**note, "row": row})
+        return 0 if note.get("ok") else 2
+    if action == "cancel":
+        row, note = callback.mark(args.value, "cancelled")
+        _out(note if not note.get("ok") else {**note, "row": row})
+        return 0 if note.get("ok") else 2
+    _out({"why": f"no such action: {action}", "actions": ["add", "list", "due", "mark", "cancel"]})
+    return 2
+
+
 def cmd_voicemail(args):
     """one call, one person, a message spoken after whatever answers picks up."""
     from src.manage.outgoing import voicemail
@@ -818,6 +866,16 @@ def build_parser():
                     help="`eval` runs the labelled fixtures instead of a number")
     lk.set_defaults(func=cmd_lookup)
 
+    cbp = sub.add_parser("callback", help="a call this number owes somebody, at an hour")
+    cbp.add_argument("action", nargs="?", help="add|list|due|mark|cancel, or nothing to show")
+    cbp.add_argument("value", nargs="?", help="the callback id, for mark and cancel")
+    cbp.add_argument("--to", default=None, help="the e164 number to call back")
+    cbp.add_argument("--at", default=None, help="2026-11-29T09:00, 09:00, or in 2h")
+    cbp.add_argument("--tz", default=None, help="the zone the hour was said in")
+    cbp.add_argument("--note", default=None, help="why this call is owed")
+    cbp.add_argument("--status", default=None, help="placed|missed|cancelled, for mark")
+    cbp.add_argument("--place", action="store_true", help="actually dial what this hour owes")
+    cbp.set_defaults(func=cmd_callback)
     vm = sub.add_parser("voicemail", help="place one call and leave a spoken message")
     vm.add_argument("--to")
     vm.add_argument("--message")

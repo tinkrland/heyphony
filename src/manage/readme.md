@@ -23,6 +23,21 @@ flowchart TD
     GUI --> D["a draft"]
 ```
 
+## a promise with an hour on it
+
+`callback.py` is the one rail where the number speaks first because it said it would. somebody asked to be
+called back, or the agent decided the thread needs a voice, and the number now owes that call at an hour. one
+jsonl row per promise, and four words a row can end in: pending, placed, missed, cancelled.
+
+    heyphony callback add --to +15551234567 --at 09:00 --note "asked about the invoice"
+    heyphony callback add --to +447700900123 --at in 2h --tz Europe/London
+    heyphony callback due --place        # from a timer, and only ever from a timer
+
+the hour is read three ways and refused rather than guessed: an ISO minute, a clock time today or tomorrow,
+or a wait from now. a name is not a number, and the same number at the same hour is one promise rather than
+two. the limit is in the verb that keeps it: nothing here runs while the host sleeps, so an hour the host
+missed is reported as overdue and can be marked missed, not quietly dropped.
+
 ## the two states, as folders
 
 `turnedon/` and `turnedoff/` are not modules, they are the two routing worlds, and each has its own page because the difference is not a setting. when the host is up, texts are posted to a url this host is serving and calls ring a client this host is running. when it is down, a vendor with carrier side forwarding emails the text and the voicemail, and a vendor without it holds nothing, so the message is simply gone. the per vendor table is in `turnedoff/readme.md` and the data behind it is `../providers.py`.

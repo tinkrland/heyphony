@@ -7,6 +7,7 @@ the specific failure mode of a package that has to be trusted with a phone numbe
 """
 import argparse
 import contextlib
+import datetime
 import importlib.util
 import io
 import json
@@ -99,7 +100,8 @@ class TestThePackageIsStandalone(unittest.TestCase):
     """the whole reason this repo exists: the package does not need the umbrella behind it."""
 
     def test_no_import_reaches_outside_the_package_or_the_standard_library(self):
-        allowed = {"argparse", "base64", "email", "hashlib", "hmac", "http", "json", "os",
+        allowed = {"argparse", "base64", "datetime", "email", "hashlib", "hmac", "http", "json", "os",
+               "zoneinfo",
                    "contextlib", "math", "pathlib", "re", "shlex", "shutil", "socket", "sqlite3", "src",
                    "subprocess", "sys", "termios", "threading", "time", "tty", "urllib", "uuid",
                    "struct", "wave", "webbrowser", "xml",
@@ -5769,6 +5771,145 @@ class TestThePumpOnARealCall(unittest.TestCase):
         quiet = self.pump.levels(self.root / "quiet.wav")
         self.assertTrue(quiet["silent"] or quiet["peak"] < 50,
                         f"a quiet line recorded peak {quiet['peak']}: something is feeding the ears")
+
+
+class TestTheCallbackIsADebt(unittest.TestCase):
+    """a promise with an hour on it: four words a row can end in, and one verb that keeps it."""
+
+    def setUp(self):
+        from src.manage import callback
+        self.callback = callback
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.store = self.tmp / "callbacks.jsonl"
+        # the hour the rows are promised at, read once, so the arithmetic below is the same arithmetic
+        self.now = self.callback.parse_at("2026-11-28T15:00", "UTC")[0]
+
+    def add(self, to="+15551234567", at="2026-11-28T15:00", **kw):
+        return self.callback.add(to, at, path=self.store, now=self.now, tz="UTC", **kw)
+
+    def test_the_hour_is_read_three_ways(self):
+        iso, zone = self.callback.parse_at("2026-11-29T09:00", "UTC")
+        self.assertEqual(zone, "UTC")
+        self.assertEqual(iso, 1795942800)
+        later, _ = self.callback.parse_at("in 2h", "UTC", now=datetime.datetime(2026, 11, 28, 9, 0,
+                                                                            tzinfo=datetime.timezone.utc))
+        self.assertEqual(later, 1795863600, "two hours after nine is eleven, not tomorrow")
+        clock, _ = self.callback.parse_at("09:00", "UTC", now=datetime.datetime(2026, 11, 28, 10, 0,
+                                                                              tzinfo=datetime.timezone.utc))
+        self.assertEqual(datetime.datetime.fromtimestamp(clock, datetime.timezone.utc).day, 29,
+                         "a clock time already past today means tomorrow")
+
+    def test_a_promise_with_no_hour_is_refused_by_name(self):
+        with self.assertRaises(ValueError) as said:
+            self.callback.parse_at("")
+        self.assertIn("without an hour", str(said.exception))
+
+    def test_an_hour_it_cannot_read_is_refused_rather_than_guessed(self):
+        with self.assertRaises(ValueError) as said:
+            self.callback.parse_at("next tuesday")
+        self.assertIn("2026-11-29T09:00", str(said.exception))
+
+    def test_a_name_is_not_a_number(self):
+        row, note = self.add(to="jane")
+        self.assertFalse(note["ok"])
+        self.assertIn("e164", note["why"])
+        self.assertEqual(self.callback.load(self.store), [])
+
+    def test_the_same_number_at_the_same_hour_is_one_promise(self):
+        first, note = self.add()
+        self.assertTrue(note["ok"])
+        second, again = self.add()
+        self.assertTrue(again.get("already"))
+        self.assertEqual(first["id"], second["id"])
+        self.assertEqual(len(self.callback.load(self.store)), 1)
+
+    def test_a_row_carries_its_zone_and_the_verb_that_keeps_it(self):
+        row, _ = self.add(note="asked about the invoice")
+        self.assertEqual(row["at_tz"], "UTC")
+        self.assertEqual(row["status"], "pending")
+        self.assertIn("callback due --place", row["means"])
+        self.assertEqual(row["note"], "asked about the invoice")
+
+    def test_due_is_this_hour_and_overdue_is_what_the_host_slept_through(self):
+        self.add(at="2026-11-28T15:00")
+        self.assertEqual(len(self.callback.due(now=self.now + 60, path=self.store)), 1)
+        self.assertEqual(self.callback.due(now=self.now + 60 * 60, path=self.store), [],
+                         "an hour past the grace is not due any more")
+        self.assertEqual(len(self.callback.overdue(now=self.now + 60 * 60, path=self.store)), 1)
+
+    def test_a_placed_row_is_never_due_twice(self):
+        row, _ = self.add()
+        self.callback.mark(row["id"], "placed", path=self.store, now=self.now)
+        self.assertEqual(self.callback.due(now=self.now + 60, path=self.store), [])
+
+    def test_mark_refuses_a_status_it_does_not_have(self):
+        row, _ = self.add()
+        _, note = self.callback.mark(row["id"], "done", path=self.store)
+        self.assertFalse(note["ok"])
+        self.assertIn("placed", note["statuses"])
+
+    def test_cancel_ends_the_promise(self):
+        row, _ = self.add()
+        _, note = self.callback.mark(row["id"], "cancelled", path=self.store, now=self.now)
+        self.assertTrue(note["ok"])
+        self.assertEqual(self.callback.due(now=self.now + 60, path=self.store), [])
+
+    def test_placing_uses_the_rail_that_already_dials(self):
+        row, _ = self.add()
+        seen = {}
+
+        def runner(command, timeout=120):
+            seen["command"] = command
+            return True, "dialing"
+
+        ok, said = self.callback.place(row, runner=runner)
+        self.assertTrue(ok)
+        self.assertEqual(seen["command"], ["heyphony", "live", "--dial", "+15551234567"])
+
+    def test_a_placer_of_your_own_is_handed_the_number(self):
+        row, _ = self.add()
+        seen = {}
+
+        def runner(command, timeout=120):
+            seen["command"] = command
+            return False, "no registration"
+
+        env = {"HEYPHONY_CALLBACK_PLACER": "python3 /tmp/dial.py --quiet"}
+        ok, said = self.callback.place(row, runner=runner, env=env)
+        self.assertFalse(ok)
+        self.assertEqual(seen["command"][:3], ["python3", "/tmp/dial.py", "--quiet"])
+        self.assertEqual(seen["command"][-1], "+15551234567")
+
+    def test_the_store_is_private_and_survives_a_broken_line(self):
+        self.add()
+        with open(self.store, "a", encoding="utf-8") as handle:
+            handle.write("{not json\n")
+        self.assertEqual(oct(self.store.stat().st_mode & 0o777), "0o600")
+        self.assertEqual(len(self.callback.load(self.store)), 1, "a broken line is skipped, not fatal")
+
+    def test_explain_counts_the_four_words(self):
+        row, _ = self.add()
+        self.callback.mark(row["id"], "missed", path=self.store, now=self.now)
+        said = self.callback.explain(self.callback.load(self.store))
+        self.assertIn("1 missed", said)
+        self.assertIn("callback due --place", said)
+
+    def test_the_page_and_the_index_name_it(self):
+        page = (ROOT / "src" / "manage" / "readme.md").read_text()
+        self.assertIn("callback.py", page)
+        self.assertIn("callback due --place", page)
+        self.assertNotIn("\u2014", page)
+        index = (ROOT / "src" / "setup" / "commands" / "readme.md").read_text()
+        self.assertIn("`heyphony callback", index)
+
+    def test_the_bare_verb_names_the_statuses_and_the_path(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = telephony_cli.main(["callback"])
+        self.assertEqual(code, 0)
+        said = json.loads(out.getvalue())
+        self.assertEqual(said["statuses"], ["pending", "placed", "missed", "cancelled"])
+        self.assertIn("refused", said)
 
 
 if __name__ == "__main__":
