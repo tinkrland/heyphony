@@ -566,6 +566,55 @@ def cmd_lookup(args):
     return 0 if answer.get("ok", True) else 1
 
 
+def cmd_transcript(args):
+    """the words of a call: an ear is chosen, the rail's consent is checked, and the row is stored."""
+    from src.manage import transcript
+    action = args.action
+    if action == "ears":
+        _out({"ears": transcript.ears(), "refused": transcript.REFUSED,
+              "means": "an ear turns audio into words. this package ships none of them, it names them"})
+        return 0
+    if action == "list":
+        rows = transcript.read(since_days=args.days)
+        _out({"rows": [{k: row.get(k) for k in ("call", "at", "ear", "model", "audio_hash")}
+                       for row in rows], "count": len(rows), "means": transcript.explain(rows)})
+        return 0
+    if action == "show":
+        if not args.call:
+            _out({"why": "show needs a call id", "usage": "heyphony transcript show --call <id>"})
+            return 1
+        rows = transcript.for_call(args.call)
+        _out({"call": args.call, "rows": rows, "count": len(rows),
+              "means": transcript.explain(rows) if rows else "no transcript is stored for that call"})
+        return 0 if rows else 1
+    if action == "prune":
+        _out({**transcript.prune(days=args.days),
+              "means": "rows past retention are gone. copies elsewhere are not this store's to remove"})
+        return 0
+    if action == "add":
+        ok, why = transcript.consent(bool(args.recorded))
+        if not ok:
+            _out({"stored": False, "why": why,
+                  "means": "pass --recorded only when the call itself said so: the flag is the rail's claim, "
+                            "not a convenience"})
+            return 1
+        ear = args.ear or "whisper"
+        ok, said = transcript.transcribe(args.audio, ear)
+        if not ok:
+            _out({"stored": False, **said, "means": "nothing was stored: an ear and a file are both needed"})
+            return 1
+        row = transcript.row_for(args.call, said["text"], ear, audio=args.audio,
+                                 model=said.get("model"), at=args.at)
+        path = transcript.append(row)
+        _out({"stored": True, "call": row["call"], "chars": len(row["text"]), "ear": ear,
+              "path": str(path), "means": transcript.explain([row])})
+        return 0
+    _out({"actions": ["list", "show", "add", "prune", "ears"], "ears": list(transcript.ears()),
+          "means": transcript.explain(), "retention_days": transcript.retention_days(),
+          "refused": transcript.REFUSED})
+    return 0
+
+
 def cmd_voicemail(args):
     """one call, one person, a message spoken after whatever answers picks up."""
     from src.manage.outgoing import voicemail
@@ -818,6 +867,15 @@ def build_parser():
                     help="`eval` runs the labelled fixtures instead of a number")
     lk.set_defaults(func=cmd_lookup)
 
+    tr = sub.add_parser("transcript", help="the words of a call, stored beside the texts around it")
+    tr.add_argument("action", nargs="?", help="list|show|add|prune|ears, or nothing to show")
+    tr.add_argument("--call", default=None, help="the call id the row belongs to")
+    tr.add_argument("--audio", default=None, help="the wav the rail wrote")
+    tr.add_argument("--ear", default=None, help="whisper|openai|command")
+    tr.add_argument("--recorded", action="store_true", help="the call said it was recorded: required")
+    tr.add_argument("--days", type=int, default=None, help="for list and prune")
+    tr.add_argument("--at", type=int, default=None, help="the row's own timestamp, for a backfill")
+    tr.set_defaults(func=cmd_transcript)
     vm = sub.add_parser("voicemail", help="place one call and leave a spoken message")
     vm.add_argument("--to")
     vm.add_argument("--message")

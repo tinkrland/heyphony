@@ -27,6 +27,27 @@ flowchart TD
 
 `turnedon/` and `turnedoff/` are not modules, they are the two routing worlds, and each has its own page because the difference is not a setting. when the host is up, texts are posted to a url this host is serving and calls ring a client this host is running. when it is down, a vendor with carrier side forwarding emails the text and the voicemail, and a vendor without it holds nothing, so the message is simply gone. the per vendor table is in `turnedoff/readme.md` and the data behind it is `../providers.py`.
 
+## the words of a call, and the ear that heard them
+
+a call produced audio and then a row saying it happened. `transcript.py` is the trace: one jsonl row per
+call, keyed by the call id the rail already uses, so the inbox and a transcript talk about the same call
+without either owning the other. the audio is never copied into the store. a path and a hash are recorded
+so a row can be checked against the file, and the file stays where the rail put it, under that rail's own
+retention.
+
+the ear is not built here, because a speech model is a dependency this package does not take:
+
+| ear | what turns the audio into words |
+| --- | --- |
+| `whisper` | whisper.cpp's cli on the host: no key, no network, the audio never leaves the machine |
+| `openai` | any endpoint that speaks the audio transcriptions shape, the key read at call time |
+| `command` | a command of your own, handed the audio path on stdin |
+
+two rules, both the sort a person notices when they are missing. a row is only written when the rail said,
+on the call, that the call was recorded, and no switch makes a silent recording storable. rows age out after
+`HEYPHONY_TRANSCRIPT_DAYS` (30 by default), `prune` reports what it removed, and that is a policy this store
+keeps rather than a promise about anybody else's copies.
+
 ## who gets in, before anything is written down
 
 `allow.py` is the door. the catcher normalizes a message, asks `allow.decide(sender)`, and stores it or does not, so nothing downstream ever sees a refused text and nothing downstream has to remember to filter. the policy file is read again for every message, because a security setting that needs a restart to take effect is a setting that is wrong for the length of the restart.

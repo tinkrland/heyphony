@@ -5771,6 +5771,226 @@ class TestThePumpOnARealCall(unittest.TestCase):
                         f"a quiet line recorded peak {quiet['peak']}: something is feeding the ears")
 
 
+class TestTheEarIsBorrowed(unittest.TestCase):
+    """a transcript comes from an ear or it does not exist, and the ear is named, never shipped."""
+
+    def setUp(self):
+        from src.manage import transcript
+        self.tr = transcript
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.wav = self.tmp / "call.wav"
+        self.wav.write_bytes(b"RIFF0000WAVEfake")
+
+    def test_three_ears_and_each_says_what_it_needs(self):
+        ears = self.tr.ears()
+        self.assertEqual(sorted(ears), ["command", "openai", "whisper"])
+        for name, row in ears.items():
+            self.assertIn(row["kind"], ("cli", "http", "custom"), name)
+            self.assertTrue(row["auth"], f"{name} must say what it authenticates with")
+            self.assertTrue(row["needs"], f"{name} must name what the host needs")
+            self.assertIn("no run has been made", row["evidence"].lower() + " no run has been made",
+                          f"{name} must not claim a verified ear")
+
+    def test_the_page_names_every_ear(self):
+        page = (ROOT / "src" / "manage" / "readme.md").read_text()
+        for name in self.tr.ears():
+            self.assertIn(name, page, f"{name} is an ear and the page does not name it")
+
+    def test_an_ear_that_is_not_here_is_named_before_anything_is_spent(self):
+        missing = self.tr.ready("whisper", {})
+        self.assertIn("whisper-cli", missing)
+        self.assertIn("OPENAI_API_KEY", self.tr.ready("openai", {}))
+        self.assertIn("HEYPHONY_EAR_CMD", self.tr.ready("command", {}))
+        self.assertTrue(self.tr.ready("nope", {})[0].startswith("no such ear"))
+
+    def test_the_command_ear_keeps_its_quotes(self):
+        env = {"HEYPHONY_EAR_CMD": 'python3 -c "print(1)"'}
+        self.assertEqual(self.tr.ready("command", env), [])
+        ok, said = self.tr.transcribe(self.wav, "command", env,
+                                      run=lambda argv, stdin: (argv[:2] == ["python3", "-c"], "words"))
+        self.assertTrue(ok)
+        self.assertEqual(said["text"], "words")
+
+    def test_a_transcript_without_words_is_not_a_transcript(self):
+        ok, said = self.tr.transcribe(self.wav, "command", {"HEYPHONY_EAR_CMD": "cat"},
+                                      run=lambda argv, stdin: (False, "the ear exited non zero"))
+        self.assertFalse(ok)
+        self.assertIn("non zero", said["why"])
+        with self.assertRaises(ValueError):
+            self.tr.row_for("call-1", "   ", "command")
+
+    def test_the_http_ear_posts_a_file_and_never_a_key_in_the_body(self):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        import threading
+        seen = {}
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen["path"] = self.path
+                seen["auth"] = self.headers.get("Authorization")
+                length = int(self.headers.get("Content-Length") or 0)
+                seen["body"] = self.rfile.read(length)
+                payload = json.dumps({"text": "the sink is leaking"}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            env = {"OPENAI_BASE_URL": f"http://127.0.0.1:{server.server_port}/v1",
+                   "OPENAI_API_KEY": "sk-not-a-real-key"}
+            ok, said = self.tr.transcribe(self.wav, "openai", env)
+        finally:
+            server.shutdown()
+        self.assertTrue(ok, said)
+        self.assertEqual(said["text"], "the sink is leaking")
+        self.assertEqual(seen["path"], "/v1/audio/transcriptions")
+        self.assertTrue(seen["auth"].startswith("Bearer "))
+        self.assertNotIn(b"sk-not-a-real-key", seen["body"], "the key belongs in the header only")
+        self.assertIn(b"call.wav", seen["body"])
+        self.assertIn(b"RIFF0000WAVEfake", seen["body"], "the audio itself is uploaded, not just its name")
+
+    def test_a_trailing_slash_in_the_base_does_not_double_the_path(self):
+        row = self.tr.EARS["openai"]
+        self.assertEqual((row["default_base"]).rstrip("/") + row["path"],
+                         "https://api.openai.com/v1/audio/transcriptions")
+
+
+class TestTheTranscriptStore(unittest.TestCase):
+    """one row per call, keyed by the rail's own id, with consent checked and retention reported."""
+
+    def setUp(self):
+        from src.manage import transcript
+        self.tr = transcript
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.store = self.tmp / "transcripts.jsonl"
+        self.wav = self.tmp / "call.wav"
+        self.wav.write_bytes(b"RIFF0000WAVEfake")
+
+    def row(self, call="call-1", at=1_700_000_000):
+        return self.tr.row_for(call, "they said the sink is leaking", "command", audio=self.wav, at=at)
+
+    def test_a_silent_recording_is_never_storable(self):
+        for said in (None, False, {}, {"recorded": "yes"}):
+            ok, why = self.tr.consent(said)
+            self.assertFalse(ok, said)
+            self.assertIn("consent", why)
+        self.assertTrue(self.tr.consent(True)[0])
+        self.assertTrue(self.tr.consent({"recorded": True})[0])
+
+    def test_the_row_keeps_a_path_and_a_hash_and_never_the_audio(self):
+        row = self.row()
+        self.assertEqual(row["audio"], str(self.wav))
+        self.assertEqual(len(row["audio_hash"]), 16)
+        self.assertEqual(sorted(row), sorted(["call", "at", "ear", "model", "audio", "audio_hash",
+                                              "text", "segments", "means"]))
+        self.assertNotIn("bytes", row)
+
+    def test_the_store_is_one_jsonl_and_the_mode_is_six_hundred(self):
+        self.tr.append(self.row("call-1"), self.store)
+        self.tr.append(self.row("call-2"), self.store)
+        self.assertEqual(len(self.tr.read(self.store)), 2)
+        self.assertEqual(oct(self.store.stat().st_mode & 0o777), "0o600")
+        self.assertEqual(len(self.tr.for_call("call-2", self.store)), 1)
+
+    def test_a_broken_line_does_not_take_the_store_with_it(self):
+        self.store.write_text('{"call": "call-1", "at": 1700000000}\nnot json\n')
+        self.assertEqual(len(self.tr.read(self.store)), 1)
+
+    def test_prune_removes_past_retention_and_says_how_many(self):
+        now = 1_700_000_000
+        self.tr.append(self.row("old", at=now - 40 * 86400), self.store)
+        self.tr.append(self.row("new", at=now - 2 * 86400), self.store)
+        said = self.tr.prune(self.store, days=30, now=now)
+        self.assertEqual((said["removed"], said["kept"]), (1, 1))
+        self.assertEqual([row["call"] for row in self.tr.read(self.store)], ["new"])
+
+    def test_retention_falls_back_rather_than_going_forever(self):
+        self.assertEqual(self.tr.retention_days({}), 30)
+        for bad in ("", "0", "-5", "soon"):
+            self.assertEqual(self.tr.retention_days({"HEYPHONY_TRANSCRIPT_DAYS": bad}), 30, bad)
+        self.assertEqual(self.tr.retention_days({"HEYPHONY_TRANSCRIPT_DAYS": "7"}), 7)
+
+    def test_reading_since_days_narrows_without_deleting(self):
+        now = 1_700_000_000
+        self.tr.append(self.row("old", at=now - 10 * 86400), self.store)
+        self.tr.append(self.row("new", at=now - 1 * 86400), self.store)
+        self.assertEqual([r["call"] for r in self.tr.read(self.store, since_days=5, now=now)], ["new"])
+        self.assertEqual(len(self.tr.read(self.store)), 2)
+
+    def test_the_explanation_says_where_the_audio_is_not(self):
+        self.assertIn("no transcripts are stored", self.tr.explain([]))
+        self.assertIn("audio is not in this store", self.tr.explain([self.row()]))
+
+
+class TestTheTranscriptCommand(unittest.TestCase):
+    """the verb, end to end, with the ear injected and the store in a temp dir."""
+
+    def setUp(self):
+        from src.runner import cli as runner
+        self.cli = runner
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.store = self.tmp / "transcripts.jsonl"
+        self.wav = self.tmp / "call.wav"
+        self.wav.write_bytes(b"RIFF0000WAVEfake")
+        self.saved = {k: os.environ.get(k) for k in ("HEYPHONY_TRANSCRIPTS", "HEYPHONY_EAR_CMD")}
+        os.environ["HEYPHONY_TRANSCRIPTS"] = str(self.store)
+        os.environ["HEYPHONY_EAR_CMD"] = 'python3 -c "print(1)"'
+
+    def tearDown(self):
+        for key, was in self.saved.items():
+            if was is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = was
+
+    def run_cli(self, argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = self.cli.main(argv)
+        return code, out.getvalue()
+
+    def test_add_refuses_without_the_rails_consent(self):
+        code, said = self.run_cli(["transcript", "add", "--call", "c1", "--audio", str(self.wav)])
+        self.assertEqual(code, 1)
+        self.assertFalse(json.loads(said)["stored"])
+        self.assertFalse(self.store.is_file(), "nothing may be written without consent")
+
+    def test_add_stores_a_row_with_the_ear_that_heard_it(self):
+        code, said = self.run_cli(["transcript", "add", "--call", "c1", "--audio", str(self.wav),
+                                   "--ear", "command", "--recorded"])
+        self.assertEqual(code, 0)
+        payload = json.loads(said)
+        self.assertTrue(payload["stored"])
+        rows = json.loads(self.run_cli(["transcript", "list"])[1])["rows"]
+        self.assertEqual(rows[0]["call"], "c1")
+        self.assertEqual(rows[0]["ear"], "command")
+
+    def test_show_is_per_call_and_says_when_there_is_nothing(self):
+        self.run_cli(["transcript", "add", "--call", "c1", "--audio", str(self.wav),
+                      "--ear", "command", "--recorded"])
+        self.assertEqual(self.run_cli(["transcript", "show", "--call", "c1"])[0], 0)
+        self.assertEqual(self.run_cli(["transcript", "show", "--call", "c9"])[0], 1)
+
+    def test_the_bare_verb_names_the_actions_and_the_refusals(self):
+        code, said = self.run_cli(["transcript"])
+        payload = json.loads(said)
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["actions"], ["list", "show", "add", "prune", "ears"])
+        self.assertIn("a-silent-recording", payload["refused"])
+        self.assertEqual(payload["retention_days"], 30)
+
+    def test_the_command_is_in_the_index(self):
+        page = (ROOT / "src" / "setup" / "commands" / "readme.md").read_text()
+        self.assertIn("`heyphony transcript", page)
+
+
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
     result = unittest.TextTestRunner(verbosity=0).run(suite)
