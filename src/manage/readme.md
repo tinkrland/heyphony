@@ -40,3 +40,80 @@ a refusal answers `200` with `stored: false` and the reason, not a `403`: a carr
 ## and what leaves
 
 `outgoing/` is short and honest: a draft is kept, nothing is sent. when a send rail is wired it will be sms on this number, paid per message, and not imessage, which lives in the umbrella because it is a different rail with a different free tier.
+
+## the door has three questions, and they are asked in this order
+
+`allow` decides who may reach the agent at all, and it is closed until a human opens it. two policies sit
+beside it, and each answers a question the allowlist is not the right instrument for:
+
+| policy | the question | the file | default |
+| --- | --- | --- | --- |
+| `allow` | is this sender admitted at all | `allow.py` | closed: `list` with an empty list |
+| `barring` | is this kind of traffic welcome here | `barring.py` | open: nothing is barred |
+| `dnd` | is this hour a bad time for the ones who are admitted | `dnd.py` | off: nothing is held back |
+
+the catcher asks all three before a message is written down, in that order, and it reloads each policy per
+message so an edit lands on the next text rather than the next restart. the outgoing rails ask barring
+before a text or a call leaves, which is the same policy read from the other side.
+
+### barring is opt-in, and the allowlist is why
+
+a second closed door on the same hinge is how somebody locks themselves out of their own number. the
+allowlist already refuses every stranger, so barring starts empty and a human adds a class. what it adds
+that the allowlist cannot: a rule about a *kind* of number rather than a list of numbers, which is what
+`block-types` is for.
+
+    heyphony bar class all_incoming
+    heyphony bar block +15550000001
+    heyphony bar block-type mobile
+    heyphony bar block-virtual on
+    heyphony bar check +447700900123 --direction incoming
+
+### the kind of line is a table, not a guess
+
+`block-type` reads `src/lookup/line_type.py`, which is the regulator's own allocation table ported from
+`themailtell`'s `thephonetell` branch (see `tools/port_linetypes.py`). the types are the ones a
+regulator publishes: `mobile`, `landline`, `tollfree`, `ngn`, `other`.
+
+two things follow, and both are on purpose. a market whose plan encodes no line type (the united states)
+answers unknown, so nothing is ever barred there by type: unknown is not a type and cannot match one. and
+`block-virtual` is the one rule about voip, because voip is not in the digits. what the tables carry is
+the ranges a regulator designates for location-independent services, which is a fact about the block and
+never a claim about the line behind it.
+
+### a class this build cannot enforce says so
+
+`premium_rate` bites only where the lookup's own classifier already says premium, and `incoming_roaming`
+needs a carrier fact this build cannot see. both are declared, both are reported by `heyphony bar` under
+`unenforced`, and neither pretends to work. the alternative, a class that quietly does nothing, is worse
+than a class that is missing.
+
+### dnd names the lever, because only one of them survives a sleeping host
+
+    carrier   forward to voicemail at the carrier, or the carrier's own do-not-disturb. the phone stops
+              ringing and the host can be off. this is a forwarding rule, which lives on `new`.
+    ours      we do not answer and we do not notify. the caller hears ringback until the carrier gives up,
+              because a program that is not running cannot tell a switchboard anything.
+
+so the default action is `carrier`, `refuse` exists for a host that is awake and wants the caller to hear
+a polite no, and `queue` stores the message without waking anybody. every answer says which one it used.
+
+    heyphony dnd mode hours
+    heyphony dnd hours 22:00-07:00
+    heyphony dnd action queue
+    heyphony dnd check +447700900123 --channel texts
+
+### a second call has three behaviours and one lie
+
+`waiting` is the policy for a call that arrives while another is up. the three honest behaviours are
+`busy` (486, the caller hears a busy tone and knows), `wait` (180 Ringing, the invite is held, the caller
+hears ringback) and `accept` (the second call is answered too, which costs two media streams and a mixing
+decision this branch does not do). the client lever is baresip's own `call_max_calls`, so the policy and
+the config cannot drift apart.
+
+the lie is promising a queue. a queue is the carrier's equipment, not ours: we ring or we refuse, and the
+caller hears whatever the carrier is doing behind that. the plan says so in `limits`.
+
+    heyphony waiting
+    heyphony waiting mode busy
+    heyphony waiting plan accept

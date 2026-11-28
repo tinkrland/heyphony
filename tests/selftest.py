@@ -7,6 +7,7 @@ the specific failure mode of a package that has to be trusted with a phone numbe
 """
 import argparse
 import contextlib
+import datetime
 import importlib.util
 import io
 import json
@@ -99,7 +100,7 @@ class TestThePackageIsStandalone(unittest.TestCase):
     """the whole reason this repo exists: the package does not need the umbrella behind it."""
 
     def test_no_import_reaches_outside_the_package_or_the_standard_library(self):
-        allowed = {"argparse", "base64", "email", "hashlib", "hmac", "http", "json", "os",
+        allowed = {"argparse", "base64", "datetime", "email", "hashlib", "hmac", "http", "json", "os",
                    "contextlib", "math", "pathlib", "re", "shlex", "shutil", "socket", "sqlite3", "src",
                    "subprocess", "sys", "termios", "threading", "time", "tty", "urllib", "uuid",
                    "struct", "wave", "webbrowser", "xml",
@@ -5769,6 +5770,513 @@ class TestThePumpOnARealCall(unittest.TestCase):
         quiet = self.pump.levels(self.root / "quiet.wav")
         self.assertTrue(quiet["silent"] or quiet["peak"] < 50,
                         f"a quiet line recorded peak {quiet['peak']}: something is feeding the ears")
+
+
+class TestTheLineTypeTable(unittest.TestCase):
+    """thephonetell's tables, ported as data: a range is what a number is allocated for, and nothing more."""
+
+    def setUp(self):
+        from src.lookup import line_type
+        self.lt = line_type
+
+    def test_the_data_names_where_it_came_from(self):
+        meta = self.lt.meta()
+        self.assertIn("themailtell", meta["source"])
+        self.assertEqual(meta["branch"], "thephonetell")
+        self.assertTrue(len(meta["commit"]) >= 7, "a port without the commit it came from is folklore")
+        self.assertIn("a range says what a number is allocated for", meta["means"])
+
+    def test_every_row_carries_a_citation_and_a_date(self):
+        data = self.lt.table()
+        self.assertGreaterEqual(len(data["markets"]), 30, "the port lost markets")
+        for market, rows in data["markets"].items():
+            for row in rows["ranges"]:
+                self.assertTrue(row["prefix"], f"{market} has a row with no prefix")
+                self.assertIn(row["line_type"], ("mobile", "landline", "tollfree", "ngn", "other"),
+                              f"{market} {row['prefix']} has a line type the package does not know")
+                self.assertTrue(str(row.get("citation", "")).startswith("http"),
+                                f"{market} {row['prefix']} has no citation url")
+                self.assertTrue(row.get("verified_on"), f"{market} {row['prefix']} was never checked")
+
+    def test_a_uk_mobile_reads_as_mobile_from_the_regulator(self):
+        said = self.lt.type_of("+447700900123")
+        self.assertEqual((said["market"], said["line_type"]), ("GB", "mobile"))
+        self.assertTrue(said["verified"])
+        self.assertIn("ofcom", said["citation"].lower())
+        self.assertIn("077", said["official_name"])
+
+    def test_a_uk_landline_reads_as_landline(self):
+        self.assertEqual(self.lt.type_of("+441632960001")["line_type"], "landline")
+
+    def test_the_location_independent_range_is_a_signal_not_a_voip_claim(self):
+        said = self.lt.type_of("+445600000000")
+        self.assertEqual(said["line_type"], "other")
+        self.assertTrue(self.lt.is_virtual(said))
+        self.assertIn("location-independent", said["virtual_signal"]["why"])
+        self.assertIn("the line itself can still be anything", said["virtual_signal"]["means"])
+
+    def test_no_row_ever_claims_voip(self):
+        data = self.lt.table()
+        for market, rows in data["markets"].items():
+            for row in rows["ranges"]:
+                self.assertNotIn(row["line_type"], ("fixed_voip", "non_fixed_voip", "voip"),
+                                 f"{market} claims a line type the digits cannot carry")
+        said = self.lt.type_of("+447700900123")
+        self.assertIn("voip", said["withheld"], "a number with no virtual signal must say why voip is withheld")
+
+    def test_a_market_that_encodes_no_type_says_so_instead_of_guessing(self):
+        said = self.lt.type_of("+15551234567")
+        self.assertIsNone(said["line_type"])
+        self.assertFalse(said["verified"])
+        self.assertIn("carrier-adapter question", said["withheld"]["line_type"])
+
+    def test_a_number_no_table_can_place_gets_no_market_and_no_type(self):
+        said = self.lt.type_of("+9999999999")
+        self.assertIsNone(said["market"])
+        self.assertIsNone(said["line_type"])
+        self.assertIn("cannot place", said["how"])
+
+    def test_the_longest_prefix_wins(self):
+        import tempfile
+        # the longer prefix first on purpose: a loop that keeps the last match instead of the longest
+        # one gets this wrong, and a table written in the other order would hide the bug
+        payload = {"meta": {"source": "x", "branch": "y", "commit": "abc1234", "means": "m"},
+                   "markets": {"GB": {"regulator": "r", "ranges": [
+                       {"prefix": "77", "line_type": "mobile", "citation": "http://x", "verified_on": "2026-01-01"},
+                       {"prefix": "7", "line_type": "landline", "citation": "http://x", "verified_on": "2026-01-01"}]}},
+                   "providers": []}
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+            json.dump(payload, handle)
+            path = handle.name
+        try:
+            self.assertEqual(self.lt.type_of("+447700900123", path=path)["line_type"], "mobile")
+            self.assertEqual(self.lt.type_of("+447100900123", path=path)["line_type"], "landline")
+        finally:
+            os.unlink(path)
+
+    def test_a_prefix_the_table_does_not_carry_is_a_gap_rather_than_a_type(self):
+        import tempfile
+        payload = {"meta": {"source": "x", "branch": "y", "commit": "abc1234", "means": "m"},
+                   "markets": {"GB": {"regulator": "r", "ranges": [
+                       {"prefix": "77", "line_type": "mobile", "citation": "http://x", "verified_on": "2026-01-01"}]}},
+                   "providers": []}
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+            json.dump(payload, handle)
+            path = handle.name
+        try:
+            said = self.lt.type_of("+441632960001", path=path)
+            self.assertIsNone(said["line_type"])
+            self.assertIn("gap", said["withheld"]["line_type"])
+        finally:
+            os.unlink(path)
+
+    def test_the_known_virtual_providers_document_a_gap_rather_than_a_match(self):
+        rows = self.lt.providers("gb")
+        self.assertTrue(rows)
+        gaps = [r for r in rows if r["prefixes"] is None]
+        self.assertTrue(gaps, "a provider row with no prefixes is the whole point of the list")
+        self.assertTrue(any("not distinguishable" in (r["note"] or "") or "same national blocks" in (r["note"] or "")
+                            for r in gaps))
+
+    def test_the_file_reads_no_network(self):
+        source = (ROOT / "src" / "lookup" / "line_type.py").read_text()
+        for word in ("urllib", "subprocess", "socket", "requests"):
+            self.assertNotIn("import " + word, source, f"a lookup that phones home is a different product")
+
+    def test_the_explanation_names_the_market_and_the_row(self):
+        said = self.lt.explain(self.lt.type_of("+447700900123"))
+        self.assertIn("mobile", said)
+        self.assertIn("GB", said)
+        self.assertIn("thephonetell", self.lt.explain())
+
+
+class TestQuietHours(unittest.TestCase):
+    """dnd is incoming only, and the lever it used is part of the answer."""
+
+    def setUp(self):
+        from src.manage import dnd
+        self.dnd = dnd
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+
+    def policy(self, **kw):
+        policy = self.dnd.default_policy()
+        policy.update(kw)
+        return policy
+
+    def test_off_lets_everything_through(self):
+        said = self.dnd.decide("+447700900123", "texts", self.policy())
+        self.assertFalse(said["active"])
+        self.assertEqual(said["action"], "let it through")
+
+    def test_all_holds_back_a_text_and_names_the_carrier_lever(self):
+        said = self.dnd.decide("+447700900123", "texts", self.policy(mode="all"))
+        self.assertTrue(said["active"])
+        self.assertEqual((said["action"], said["lever"]), ("carrier", "carrier"))
+
+    def test_unknown_mode_needs_the_allowlist_answer_rather_than_guessing(self):
+        policy = self.policy(mode="unknown")
+        self.assertFalse(self.dnd.decide("+447700900123", "texts", policy)["active"],
+                         "without the allowlist's answer nobody is a stranger")
+        self.assertTrue(self.dnd.decide("+447700900123", "texts", policy, listed=False)["active"])
+
+    def test_a_listed_number_is_not_held_back_by_default(self):
+        policy = self.policy(mode="all")
+        self.assertFalse(self.dnd.decide("+447700900123", "texts", policy, listed=True)["active"])
+
+    def test_allow_listed_off_means_even_a_listed_number_is_held_back(self):
+        policy = self.policy(mode="all", allow_listed=False)
+        self.assertTrue(self.dnd.decide("+447700900123", "texts", policy, listed=True)["active"])
+
+    def test_the_hours_window_wraps_midnight(self):
+        policy = self.policy(mode="hours", **{"from": "22:00", "to": "07:00"})
+        late = datetime.datetime(2026, 1, 1, 23, 30)
+        early = datetime.datetime(2026, 1, 1, 6, 30)
+        noon = datetime.datetime(2026, 1, 1, 12, 0)
+        self.assertTrue(self.dnd.in_hours(policy, late))
+        self.assertTrue(self.dnd.in_hours(policy, early))
+        self.assertFalse(self.dnd.in_hours(policy, noon))
+        self.assertTrue(self.dnd.decide("+1", "texts", policy, now=late)["active"])
+        self.assertFalse(self.dnd.decide("+1", "texts", policy, now=noon)["active"])
+
+    def test_a_window_that_starts_where_it_ends_is_never_active(self):
+        policy = self.policy(mode="hours", **{"from": "09:00", "to": "09:00"})
+        self.assertFalse(self.dnd.in_hours(policy, datetime.datetime(2026, 1, 1, 9, 0)))
+
+    def test_a_channel_out_of_scope_is_not_held_back(self):
+        policy = self.policy(mode="all", channels=["calls"])
+        self.assertFalse(self.dnd.decide("+1", "texts", policy)["active"])
+        self.assertTrue(self.dnd.decide("+1", "calls", policy)["active"])
+
+    def test_refuse_is_the_lever_a_sleeping_host_does_not_have(self):
+        said = self.dnd.decide("+1", "texts", self.policy(mode="all", action="refuse"))
+        self.assertEqual(said["lever"], "ours")
+        queue = self.dnd.decide("+1", "texts", self.policy(mode="all", action="queue"))
+        self.assertIn("without waking", queue["why"])
+
+    def test_edits_say_what_changed_and_refuse_what_they_cannot_read(self):
+        policy, note = self.dnd.apply(self.policy(), "mode", "hours")
+        self.assertEqual((note["ok"], policy["mode"]), (True, "hours"))
+        policy, note = self.dnd.apply(policy, "hours", "21:30-06:15")
+        self.assertEqual((policy["from"], policy["to"]), ("21:30", "06:15"))
+        policy, note = self.dnd.apply(policy, "hours", "later")
+        self.assertFalse(note["ok"])
+        policy, note = self.dnd.apply(self.policy(), "channel", "calls")
+        self.assertEqual(policy["channels"], ["texts", "voicemail"])
+        _, note = self.dnd.apply(self.policy(), "mode", "whenever")
+        self.assertFalse(note["ok"])
+        self.assertIn("off", note["why"])
+
+    def test_a_broken_file_holds_nothing_back_and_says_so(self):
+        path = self.tmp / "dnd.json"
+        path.write_text("{not json")
+        policy = self.dnd.load(str(path))
+        self.assertTrue(policy.get("broken"))
+        self.assertEqual(policy["mode"], "off")
+        self.assertIn("could not be read", self.dnd.explain(policy))
+
+    def test_an_unknown_mode_in_the_file_falls_back_to_off(self):
+        path = self.tmp / "dnd2.json"
+        path.write_text(json.dumps({"mode": "snooze"}))
+        self.assertEqual(self.dnd.load(str(path))["mode"], "off")
+
+    def test_the_file_is_private(self):
+        path = self.dnd.save(self.policy(mode="all"), str(self.tmp / "dnd3.json"))
+        self.assertEqual(oct(path.stat().st_mode & 0o777), "0o600")
+
+    def test_dnd_is_incoming_only_and_says_so(self):
+        self.assertNotIn("outgoing", self.dnd.CHANNELS)
+        self.assertIn("dnd-on-outbound", self.dnd.REFUSED)
+        self.assertIn("ring-while-asleep", self.dnd.REFUSED)
+
+
+class TestSecondCall(unittest.TestCase):
+    """call waiting: three honest behaviours and one lie about a queue."""
+
+    def setUp(self):
+        from src.manage import waiting
+        self.w = waiting
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+
+    def test_each_mode_maps_to_the_clients_own_lever(self):
+        self.assertEqual(self.w.plan("busy")["baresip"]["call_max_calls"], 1)
+        self.assertEqual(self.w.plan("wait")["baresip"]["call_max_calls"], 2)
+        self.assertEqual(self.w.plan("accept")["baresip"]["call_max_calls"], 2)
+
+    def test_busy_tells_the_second_caller_the_truth(self):
+        said = self.w.plan("busy")
+        self.assertEqual(said["sip"], "486 Busy Here")
+        self.assertIn("busy tone", said["caller_hears"])
+        self.assertFalse(said["holds_second"])
+
+    def test_wait_rings_the_second_caller_and_holds_the_invite(self):
+        said = self.w.plan("wait")
+        self.assertIn("180 Ringing", said["sip"])
+        self.assertTrue(said["holds_second"])
+        self.assertIn("ringback", said["caller_hears"])
+
+    def test_accept_says_what_it_costs(self):
+        said = self.w.plan("accept")
+        self.assertIn("two media streams", said["cost"])
+
+    def test_a_queue_is_the_carriers_and_the_plan_says_so(self):
+        self.assertIn("carrier", self.w.plan("wait")["limits"]["queue"])
+        self.assertIn("a-queue-we-do-not-have", self.w.REFUSED)
+
+    def test_a_second_call_when_no_call_is_up_is_not_a_second_call(self):
+        said = self.w.decide("+15550000001", self.w.default_policy(), in_call=False)
+        self.assertEqual(said["action"], "answer")
+
+    def test_the_three_modes_map_to_three_actions(self):
+        for mode, action in (("busy", "refuse-busy"), ("wait", "ring-and-hold"), ("accept", "answer-second")):
+            self.assertEqual(self.w.decide("+1", {"mode": mode})["action"], action)
+
+    def test_a_stored_mode_this_file_cannot_read_falls_back_and_says_so(self):
+        path = self.tmp / "waiting.json"
+        path.write_text(json.dumps({"mode": "queue"}))
+        policy = self.w.load(str(path))
+        self.assertEqual(policy["mode"], "wait")
+        self.assertTrue(policy.get("broken_mode"))
+        self.assertIn("not one of", self.w.explain(policy))
+
+    def test_the_file_is_private(self):
+        path = self.w.save({"mode": "busy"}, str(self.tmp / "w2.json"))
+        self.assertEqual(oct(path.stat().st_mode & 0o777), "0o600")
+
+
+class TestBarring(unittest.TestCase):
+    """barring is opt-in, and a class it cannot enforce says so instead of appearing to work."""
+
+    def setUp(self):
+        from src.manage import barring
+        self.b = barring
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+
+    def policy(self, **kw):
+        policy = self.b.default_policy()
+        policy.update(kw)
+        return policy
+
+    def test_barring_bars_nothing_until_a_human_turns_it_on(self):
+        said = self.b.barred("+447700900123", "incoming", self.policy())
+        self.assertFalse(said["blocked"])
+        self.assertIn("bar-by-default", self.b.REFUSED)
+
+    def test_the_exact_list_blocks_a_number_in_any_formatting(self):
+        policy = self.policy(classes=["blocklist"], block_numbers=["+447700900123"])
+        for spelling in ("+447700900123", "+44 7700 900123", "00447700900123"):
+            said = self.b.barred(spelling, "incoming", policy)
+            self.assertTrue(said["blocked"], spelling)
+            self.assertEqual(said["class"], "blocklist")
+
+    def test_a_number_on_the_list_is_blocked_even_with_the_class_off(self):
+        policy = self.policy(block_numbers=["+15550000001"])
+        self.assertTrue(self.b.barred("+15550000001", "incoming", policy)["blocked"])
+
+    def test_blocking_a_type_blocks_that_range_and_not_the_others(self):
+        policy = self.policy(classes=["by_type"], block_types=["mobile"])
+        self.assertTrue(self.b.barred("+447700900123", "incoming", policy)["blocked"])
+        self.assertFalse(self.b.barred("+441632960001", "incoming", policy)["blocked"])
+
+    def test_blocking_virtual_ranges_catches_the_location_independent_one(self):
+        policy = self.policy(classes=["by_type"], block_virtual=True)
+        said = self.b.barred("+445600000000", "incoming", policy)
+        self.assertTrue(said["blocked"])
+        self.assertIn("location-independent", said["why"])
+        self.assertFalse(self.b.barred("+447700900123", "incoming", policy)["blocked"])
+
+    def test_a_market_with_no_table_is_never_barred_by_type(self):
+        policy = self.policy(classes=["by_type"], block_types=["mobile", "landline", "other"])
+        said = self.b.barred("+15551234567", "incoming", policy)
+        self.assertFalse(said["blocked"], "unknown is not a type, so it cannot match one")
+        self.assertIn("carrier-adapter question", said["type_unknown"])
+
+    def test_international_bars_outside_the_home_country_only(self):
+        policy = self.policy(classes=["international"], home="GB")
+        self.assertEqual(self.b.barred("+15550000001", "outgoing", policy)["class"], "international")
+        self.assertFalse(self.b.barred("+447700900123", "outgoing", policy)["blocked"])
+
+    def test_all_outgoing_does_not_touch_an_arrival(self):
+        policy = self.policy(classes=["all_outgoing"])
+        self.assertTrue(self.b.barred("+15550000001", "outgoing", policy)["blocked"])
+        self.assertFalse(self.b.barred("+15550000001", "incoming", policy)["blocked"])
+
+    def test_all_incoming_does_not_touch_a_call_we_place(self):
+        policy = self.policy(classes=["all_incoming"])
+        self.assertTrue(self.b.barred("+15550000001", "incoming", policy)["blocked"])
+        self.assertFalse(self.b.barred("+15550000001", "outgoing", policy)["blocked"])
+
+    def test_a_listed_number_is_never_barred(self):
+        policy = self.policy(classes=["all_incoming"], allow_numbers=["+15550000001"], allow_listed=True)
+        self.assertFalse(self.b.barred("+15550000001", "incoming", policy)["blocked"])
+
+    def test_a_direction_the_file_does_not_know_is_refused_rather_than_assumed(self):
+        said = self.b.barred("+15550000001", "sideways", self.policy())
+        self.assertFalse(said["blocked"])
+        self.assertIn("incoming", said["why"])
+
+    def test_blocking_a_type_turns_the_class_on_by_itself(self):
+        policy, note = self.b.apply(self.policy(), "block-type", "mobile")
+        self.assertTrue(note["ok"])
+        self.assertIn("by_type", policy["classes"])
+        self.assertIn("mobile", policy["block_types"])
+        self.assertIn("a type with no class behind it is a note", note["means"])
+        policy, note = self.b.apply(policy, "unblock-type", "mobile")
+        self.assertEqual(policy["block_types"], [])
+        _, note = self.b.apply(self.policy(), "block-type", "satellite")
+        self.assertFalse(note["ok"])
+        self.assertIn("mobile", note["why"])
+
+    def test_blocking_virtual_turns_the_class_on_too(self):
+        policy, note = self.b.apply(self.policy(), "block-virtual", "on")
+        self.assertTrue(policy["block_virtual"])
+        self.assertIn("by_type", policy["classes"])
+
+    def test_the_home_country_is_read_the_way_the_allowlist_reads_one(self):
+        policy, note = self.b.apply(self.policy(), "home", "uk")
+        self.assertEqual((note["ok"], policy["home"]), (True, "GB"))
+        _, note = self.b.apply(self.policy(), "home", "atlantis")
+        self.assertFalse(note["ok"])
+
+    def test_a_class_this_build_cannot_enforce_is_reported_as_such(self):
+        gaps = self.b.unenforced(self.policy(classes=["premium_rate", "incoming_roaming"]))
+        self.assertEqual(sorted(g["class"] for g in gaps), ["incoming_roaming", "premium_rate"])
+        for gap in gaps:
+            self.assertTrue(gap["why"])
+
+    def test_a_premium_class_bites_only_when_the_lookup_says_premium(self):
+        policy = self.policy(classes=["premium_rate"])
+        self.assertTrue(self.b.barred("+19005550000", "incoming", policy, klass="premium")["blocked"])
+        self.assertFalse(self.b.barred("+447700900123", "incoming", policy, klass="geographic")["blocked"])
+
+    def test_a_stored_policy_drops_classes_and_types_this_file_does_not_know(self):
+        path = self.tmp / "bar.json"
+        path.write_text(json.dumps({"classes": ["all_incoming", "ban-everything"],
+                                    "block_types": ["mobile", "satellite"]}))
+        policy = self.b.load(str(path))
+        self.assertEqual(policy["classes"], ["all_incoming"])
+        self.assertEqual(policy["block_types"], ["mobile"])
+
+    def test_a_broken_file_bars_nothing_and_says_so(self):
+        path = self.tmp / "bar2.json"
+        path.write_text("{")
+        policy = self.b.load(str(path))
+        self.assertTrue(policy.get("broken"))
+        self.assertFalse(self.b.barred("+15550000001", "incoming", policy)["blocked"])
+
+    def test_the_explanation_names_the_classes_and_the_gaps(self):
+        said = self.b.explain(self.policy(classes=["all_incoming", "premium_rate"], block_types=["mobile"]))
+        self.assertIn("nothing arrives", said)
+        self.assertIn("mobile", said)
+        self.assertIn("not enforceable", said)
+        self.assertIn("barring is opt-in", self.b.explain(self.policy()))
+
+    def test_the_file_is_private(self):
+        path = self.b.save(self.policy(classes=["all_incoming"]), str(self.tmp / "bar3.json"))
+        self.assertEqual(oct(path.stat().st_mode & 0o777), "0o600")
+
+
+class TestTheDoorAsksAllThree(unittest.TestCase):
+    """the catcher asks admission, then kinds, then the clock, in that order and before storing."""
+
+    def setUp(self):
+        from src.manage import allow, barring, dnd, inbox
+        self.allow, self.barring, self.dnd, self.inbox = allow, barring, dnd, inbox
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.env = {}
+
+    def tearDown(self):
+        for key in ("HEYPHONY_BARRING", "HEYPHONY_DND", "HEYPHONY_ALLOW"):
+            os.environ.pop(key, None)
+
+    def point(self, module, name, payload):
+        path = self.tmp / name
+        path.write_text(json.dumps(payload))
+        os.environ[{"barring": "HEYPHONY_BARRING", "dnd": "HEYPHONY_DND"}[module]] = str(path)
+        return path
+
+    def post(self, store, sender, ident, policy):
+        from http.server import HTTPServer
+        import threading
+        import urllib.request
+        server = HTTPServer(("127.0.0.1", 0), catcher_handler(store, policy))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            req = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/",
+                                         data=json.dumps({"from": sender, "to": "+15550001111",
+                                                          "body": "hi", "id": ident}).encode(),
+                                         headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=10) as reply:
+                return json.loads(reply.read())
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_a_barred_kind_is_refused_before_the_inbox(self):
+        self.point("barring", "bar.json", {"classes": ["by_type"], "block_types": ["mobile"]})
+        store = self.tmp / "inbox.jsonl"
+        said = self.post(store, "+447700900123", "m1", self.allow.default_policy() | {"mode": "open"})
+        self.assertFalse(said["stored"])
+        self.assertIn("barred", said["why"])
+        self.assertEqual(self.inbox.read(str(store)), [])
+
+    def test_a_held_back_text_with_the_refuse_action_never_reaches_the_inbox(self):
+        self.point("dnd", "dnd.json", {"mode": "all", "action": "refuse"})
+        store = self.tmp / "inbox2.jsonl"
+        said = self.post(store, "+447700900123", "m2", self.allow.default_policy() | {"mode": "open"})
+        self.assertFalse(said["stored"])
+        self.assertIn("dnd", said["why"])
+
+    def test_a_held_back_text_with_the_queue_action_is_stored_without_waking_anybody(self):
+        self.point("dnd", "dnd2.json", {"mode": "all", "action": "queue"})
+        store = self.tmp / "inbox3.jsonl"
+        said = self.post(store, "+447700900123", "m3", self.allow.default_policy() | {"mode": "open"})
+        self.assertTrue(said["stored"], "queue means store quietly, not refuse")
+        self.assertEqual(len(self.inbox.read(str(store))), 1)
+
+    def test_the_allowlist_is_asked_first(self):
+        self.point("barring", "bar3.json", {"classes": ["by_type"], "block_types": ["mobile"]})
+        store = self.tmp / "inbox4.jsonl"
+        said = self.post(store, "+447700900123", "m4", self.allow.default_policy())
+        self.assertFalse(said["stored"])
+        self.assertEqual(said["why"], "not-on-the-list", "a stranger is a stranger before it is a mobile")
+
+    def test_a_barred_outgoing_text_does_not_leave_the_machine(self):
+        self.point("barring", "bar4.json", {"classes": ["international"], "home": "GB"})
+        os.environ["HEYPHONY_SIP_DID"] = "+447700900123"
+        code, text = run_cli(["send", "--to", "+15550000001", "--text", "hi"])
+        said = json.loads(text)
+        self.assertEqual(code, 1)
+        self.assertFalse(said["sent"])
+        self.assertTrue(said["blocked"])
+        self.assertEqual(said["class"], "international")
+
+    def test_a_barred_call_is_not_dialled(self):
+        self.point("barring", "bar5.json", {"classes": ["all_outgoing"]})
+        code, text = run_cli(["voicemail", "--to", "+15550000001", "--message", "hi"])
+        said = json.loads(text)
+        self.assertEqual(code, 1)
+        self.assertFalse(said["placed"])
+        self.assertEqual(said["class"], "all_outgoing")
+
+    def test_the_three_commands_are_in_the_index(self):
+        index = (ROOT / "src" / "setup" / "commands" / "readme.md").read_text()
+        for name in ("dnd", "waiting", "bar"):
+            self.assertIn(f"`heyphony {name}", index, f"{name} exists and is not in the index")
+
+
+def catcher_handler(store, policy):
+    from src.manage import catcher
+    return catcher.make_handler(None, str(store), policy, None)
+
+
+def run_cli(argv):
+    import contextlib
+    import io
+    from src.runner import cli as telephony_cli
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = telephony_cli.main(argv)
+    return code, out.getvalue()
 
 
 if __name__ == "__main__":

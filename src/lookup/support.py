@@ -262,7 +262,8 @@ def support(number, platform=None):
             row["probe_needed"] = True
         services.append(row)
     return {"number": number, "line": {k: line.get(k) for k in
-                                       ("valid", "market", "type", "receive_text", "region", "why")},
+                                       ("valid", "market", "type", "line_type", "receive_text", "region",
+                                        "why")},
             "services": services, "note": NOTE, "verified": False,
             "matrix": _matrix(dict(line, kind="number")), "matrix_means": MATRIX_MEANS,
             "fallback": fallback(dict(line, kind="number")),

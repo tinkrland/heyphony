@@ -1,0 +1,2208 @@
+{
+ "markets": {
+  "AR": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.enacom.gob.ar",
+     "line_type": "landline",
+     "official_name": "geographic ranges (buenos aires)",
+     "prefix": "11",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.enacom.gob.ar",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "800",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.enacom.gob.ar",
+     "line_type": "ngn",
+     "official_name": "virtual service numbers",
+     "prefix": "810",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.enacom.gob.ar",
+     "line_type": "ngn",
+     "official_name": "virtual service numbers",
+     "prefix": "822",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "ENaCom"
+  },
+  "AT": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.rtr.at",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "6",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.rtr.at",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "1",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.rtr.at",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "RTR"
+  },
+  "AU": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.acma.gov.au",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "4",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.acma.gov.au",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "2",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.acma.gov.au",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "3",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.acma.gov.au",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "7",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.acma.gov.au",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "8",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.acma.gov.au",
+     "line_type": "ngn",
+     "official_name": "local-rate virtual numbers",
+     "prefix": "1300",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.acma.gov.au",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "1800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "ACMA"
+  },
+  "BD": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.btrc.gov.bd",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "13",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.btrc.gov.bd",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "14",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.btrc.gov.bd",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "15",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.btrc.gov.bd",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "16",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.btrc.gov.bd",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "17",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.btrc.gov.bd",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "18",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.btrc.gov.bd",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "19",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.btrc.gov.bd",
+     "line_type": "other",
+     "official_name": "voip ranges",
+     "prefix": "96",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.btrc.gov.bd",
+     "line_type": "landline",
+     "official_name": "geographic ranges (dhaka)",
+     "prefix": "2",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "BTRC"
+  },
+  "BE": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.bipt.be",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "47",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.bipt.be",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "48",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.bipt.be",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "49",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.bipt.be",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "2",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.bipt.be",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "3",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.bipt.be",
+     "line_type": "ngn",
+     "official_name": "non-geographic service numbers",
+     "prefix": "70",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.bipt.be",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "BIPT"
+  },
+  "BR": {
+   "note": "brazilian mobile numbers use the same area codes as landlines with an extra digit: the prefix alone does not separate mobile from landline (anatel mandates the 9 prefix on mobile nsn within each area code, but area-code prefixes like 11 cover both). only the freephone range is seeded; line type without an adapter stays unknown.",
+   "ranges": [
+    {
+     "citation": "https://www.gov.br/anatel",
+     "line_type": "tollfree",
+     "official_name": "freephone (0800)",
+     "prefix": "800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "Anatel"
+  },
+  "CA": {
+   "note": "as in the whole nanp, line type is not encoded in the canadian numbering plan. this table carries no rows on purpose; a ca line-type signal without an adapter is unknown, not guessed.",
+   "ranges": [],
+   "regulator": "ISED (crtc administration)"
+  },
+  "CH": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.bakom.admin.ch",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "7",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.bakom.admin.ch",
+     "line_type": "ngn",
+     "official_name": "service numbers",
+     "prefix": "84",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.bakom.admin.ch",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "BAKOM"
+  },
+  "CL": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.subtel.gob.cl",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "9",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.subtel.gob.cl",
+     "line_type": "landline",
+     "official_name": "geographic ranges (santiago)",
+     "prefix": "2",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.subtel.gob.cl",
+     "line_type": "ngn",
+     "official_name": "virtual service numbers",
+     "prefix": "600",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.subtel.gob.cl",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "SUBTEL"
+  },
+  "CO": {
+   "note": "colombian mobiles occupy the 3xx national block; non-geographic 30x virtual numbers overlap it, so a sub-prefix claim would be guesswork. only the coarse mobile block and freephone are seeded.",
+   "ranges": [
+    {
+     "citation": "https://www.mintic.gov.co",
+     "line_type": "mobile",
+     "official_name": "mobile ranges (3xx)",
+     "prefix": "3",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.mintic.gov.co",
+     "line_type": "tollfree",
+     "official_name": "freephone (01 8000)",
+     "prefix": "1800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "MinTIC / CRC"
+  },
+  "CY": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.ocecpr.org.cy",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "9",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.ocecpr.org.cy",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "2",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.ocecpr.org.cy",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "OCECPR"
+  },
+  "DE": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.bundesnetzagentur.de/EN/Areas/Telecommunications/Numbering/start.html",
+     "line_type": "other",
+     "note": "bnetza numbering overview lists the 032 range, nationale teilnehmerrufnummern; the range commonly used by voip and national virtual-number services. classes as a virtual-number signal, not a mobile or landline claim",
+     "official_name": "nationale teilnehmerrufnummern (NTR, 032)",
+     "prefix": "32",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.bundesnetzagentur.de/EN/Areas/Telecommunications/Numbering/start.html",
+     "line_type": "mobile",
+     "official_name": "mobile ranges (015x)",
+     "prefix": "15",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.bundesnetzagentur.de/EN/Areas/Telecommunications/Numbering/start.html",
+     "line_type": "mobile",
+     "official_name": "mobile ranges (016x)",
+     "prefix": "16",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.bundesnetzagentur.de/EN/Areas/Telecommunications/Numbering/start.html",
+     "line_type": "mobile",
+     "official_name": "mobile ranges (017x)",
+     "prefix": "17",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.bundesnetzagentur.de/EN/Areas/Telecommunications/Numbering/start.html",
+     "line_type": "tollfree",
+     "official_name": "freephone (0800)",
+     "prefix": "800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "BNetzA"
+  },
+  "EG": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://tra.gov.eg",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "10",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://tra.gov.eg",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "11",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://tra.gov.eg",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "12",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://tra.gov.eg",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "15",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://tra.gov.eg",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "2",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://tra.gov.eg",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "NTRA"
+  },
+  "ES": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.cnmc.es",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "6",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.cnmc.es",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "7",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.cnmc.es",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "9",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.cnmc.es",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "900",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.cnmc.es",
+     "line_type": "ngn",
+     "official_name": "non-geographic service numbers",
+     "prefix": "901",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.cnmc.es",
+     "line_type": "ngn",
+     "official_name": "non-geographic service numbers",
+     "prefix": "902",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "CNMC"
+  },
+  "FR": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.arcep.fr",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "6",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.arcep.fr",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "7",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.arcep.fr",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "1",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.arcep.fr",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "2",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.arcep.fr",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "3",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.arcep.fr",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "4",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.arcep.fr",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "5",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.arcep.fr",
+     "line_type": "other",
+     "official_name": "non-geographic voip range",
+     "prefix": "9",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.arcep.fr",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "ARCEP"
+  },
+  "GB": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbering-data",
+     "line_type": "landline",
+     "official_name": "geographic numbers (01x)",
+     "prefix": "1",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbering-data",
+     "line_type": "landline",
+     "official_name": "geographic numbers (02x)",
+     "prefix": "2",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbering-data",
+     "line_type": "ngn",
+     "official_name": "non-geographic numbers: calls charged at a geographic rate (03xx)",
+     "prefix": "3",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbering-data",
+     "line_type": "other",
+     "note": "ofcom lists 055 as corporate numbers alongside 056 as location independent electronic communications systems numbers. classes as a virtual-style signal, not a mobile or landline claim",
+     "official_name": "corporate numbers (055)",
+     "prefix": "55",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbering-data",
+     "line_type": "other",
+     "note": "ofcom's numbering data page lists 056 as corporate numbers and location independent electronic communications systems numbers; the range designated for location-independent (voip-style) services. classes as a virtual-number signal, not a mobile or landline claim",
+     "official_name": "location independent electronic communications systems numbers (056)",
+     "prefix": "56",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbering-data",
+     "line_type": "other",
+     "note": "ofcom lists 070 as personal numbers, a follow-me call-forwarding service that forwards to the holder's real line; it is not a mobile range despite sitting inside 07x. ofcom publishes separate guidance on the acceptable use of 070 numbers. classes as a virtual-style signal, never a mobile claim",
+     "official_name": "personal numbers (070)",
+     "prefix": "70",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbering-data",
+     "line_type": "mobile",
+     "note": "ofcom lists mobile services numbers as 071 to 075 and 077 to 079",
+     "official_name": "mobile services numbers (071)",
+     "prefix": "71",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbering-data",
+     "line_type": "mobile",
+     "note": "ofcom lists mobile services numbers as 071 to 075 and 077 to 079",
+     "official_name": "mobile services numbers (072)",
+     "prefix": "72",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbering-data",
+     "line_type": "mobile",
+     "note": "ofcom lists mobile services numbers as 071 to 075 and 077 to 079",
+     "official_name": "mobile services numbers (073)",
+     "prefix": "73",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbering-data",
+     "line_type": "mobile",
+     "note": "ofcom lists mobile services numbers as 071 to 075 and 077 to 079",
+     "official_name": "mobile services numbers (074)",
+     "prefix": "74",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbering-data",
+     "line_type": "mobile",
+     "note": "ofcom lists mobile services numbers as 071 to 075 and 077 to 079",
+     "official_name": "mobile services numbers (075)",
+     "prefix": "75",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/siteassets/resources/documents/phones-telecoms-and-internet/information-for-industry/numbering/regular-updates/telephone-numbers/s7.csv",
+     "line_type": "mobile",
+     "note": "the s7 allocations file shows 07624 blocks allocated to isle of man operators (manx telecom, sure), which sit inside the 076 radiopaging range. longest prefix wins, so these report as mobile rather than radiopaging",
+     "official_name": "isle of man mobile allocations inside the 076 range (07624)",
+     "prefix": "7624",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/siteassets/resources/documents/phones-telecoms-and-internet/information-for-industry/numbering/regular-updates/telephone-numbers/s7.csv",
+     "line_type": "other",
+     "note": "ofcom lists 076 as radiopaging service numbers. the range is not withdrawn: the s7 allocations file still shows allocated 076x blocks as of the 7 october 2026 publication, and a withdrawn claim must come from ofcom, not from analogy with ireland's withdrawn 076 voip range. a pager number is neither a mobile nor a landline, and classes as an other/virtual-style signal with this note. numbers in the 07624 allocation parse as market im (isle of man) under the default parser, so they land in the unseeded im market rather than these gb tables; the separate 07624 row covers a consumer that evaluates them as gb",
+     "official_name": "radiopaging service numbers (076)",
+     "prefix": "76",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbering-data",
+     "line_type": "mobile",
+     "note": "ofcom lists mobile services numbers as 071 to 075 and 077 to 079",
+     "official_name": "mobile services numbers (077)",
+     "prefix": "77",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbering-data",
+     "line_type": "mobile",
+     "note": "ofcom lists mobile services numbers as 071 to 075 and 077 to 079",
+     "official_name": "mobile services numbers (078)",
+     "prefix": "78",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbering-data",
+     "line_type": "mobile",
+     "note": "ofcom lists mobile services numbers as 071 to 075 and 077 to 079",
+     "official_name": "mobile services numbers (079)",
+     "prefix": "79",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbering-data",
+     "line_type": "tollfree",
+     "official_name": "freephone (080 numbers, covering 0800 and 0808)",
+     "prefix": "80",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbering-data",
+     "line_type": "ngn",
+     "official_name": "non-geographic numbers (0843, 0844 and 0845)",
+     "prefix": "84",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbering-data",
+     "line_type": "ngn",
+     "official_name": "non-geographic numbers (0870, 0871, 0872 and 0873)",
+     "prefix": "87",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbering-data",
+     "line_type": "ngn",
+     "note": "premium-rate services. a revenue-share range, never a mobile or landline claim",
+     "official_name": "non-geographic numbers (090, 091) and non-geographic numbers for sexual entertainment services (098 and closed scheme numbers 0908, 0909)",
+     "prefix": "90",
+     "verified_on": "2026-10-08"
+    }
+   ],
+   "regulator": "Ofcom"
+  },
+  "GH": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "24",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "25",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "26",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "27",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "28",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "29",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "53",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "54",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "55",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "57",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "landline",
+     "official_name": "geographic ranges (accra)",
+     "prefix": "30",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "31",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "32",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "34",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "35",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "36",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "37",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "38",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.nca.org.gh",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "39",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "NCA"
+  },
+  "ID": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.kominfo.go.id",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "81",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.kominfo.go.id",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "82",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.kominfo.go.id",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "83",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.kominfo.go.id",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "84",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.kominfo.go.id",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "85",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.kominfo.go.id",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "86",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.kominfo.go.id",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "87",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.kominfo.go.id",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "88",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.kominfo.go.id",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "89",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.kominfo.go.id",
+     "line_type": "landline",
+     "official_name": "geographic ranges (jakarta)",
+     "prefix": "21",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "Kominfo / BRTD"
+  },
+  "IE": {
+   "note": "the withdrawn 076 range is the canonical reason every table row ages: regulators retire ranges, and a withdrawn row reports its withdrawal instead of its old designation.",
+   "ranges": [
+    {
+     "citation": "https://www.comreg.ie/consumers-urged-to-check-new-contact-numbers-for-important-services-as-1850-1890-and-076-phone-numbers-are-withdrawn/",
+     "line_type": "other",
+     "note": "comreg withdrew the 076 voip range in january 2022 alongside 1850 and 1890; numbers may persist in databases and in the wild, so a stale range claim must decay rather than assert. this row can never produce a recognized signal; a match produces a withdrawn-range signal with the withdrawal date",
+     "official_name": "voip range (076, withdrawn)",
+     "prefix": "76",
+     "verified_on": "2026-10-08",
+     "withdrawn_on": "2022-01"
+    },
+    {
+     "citation": "https://www.comreg.ie/consumers-urged-to-check-new-contact-numbers-for-important-services-as-1850-1890-and-076-phone-numbers-are-withdrawn/",
+     "line_type": "mobile",
+     "official_name": "mobile ranges (085)",
+     "prefix": "85",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.comreg.ie/consumers-urged-to-check-new-contact-numbers-for-important-services-as-1850-1890-and-076-phone-numbers-are-withdrawn/",
+     "line_type": "mobile",
+     "official_name": "mobile ranges (086)",
+     "prefix": "86",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.comreg.ie/consumers-urged-to-check-new-contact-numbers-for-important-services-as-1850-1890-and-076-phone-numbers-are-withdrawn/",
+     "line_type": "mobile",
+     "official_name": "mobile ranges (087)",
+     "prefix": "87",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.comreg.ie/consumers-urged-to-check-new-contact-numbers-for-important-services-as-1850-1890-and-076-phone-numbers-are-withdrawn/",
+     "line_type": "mobile",
+     "official_name": "mobile ranges (089)",
+     "prefix": "89",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.comreg.ie/consumers-urged-to-check-new-contact-numbers-for-important-services-as-1850-1890-and-076-phone-numbers-are-withdrawn/",
+     "line_type": "landline",
+     "official_name": "geographic ranges (01x)",
+     "prefix": "1",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.comreg.ie/consumers-urged-to-check-new-contact-numbers-for-important-services-as-1850-1890-and-076-phone-numbers-are-withdrawn/",
+     "line_type": "landline",
+     "official_name": "geographic ranges (02x-06x)",
+     "prefix": "2",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.comreg.ie/consumers-urged-to-check-new-contact-numbers-for-important-services-as-1850-1890-and-076-phone-numbers-are-withdrawn/",
+     "line_type": "landline",
+     "official_name": "geographic ranges (02x-06x)",
+     "prefix": "4",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.comreg.ie/consumers-urged-to-check-new-contact-numbers-for-important-services-as-1850-1890-and-076-phone-numbers-are-withdrawn/",
+     "line_type": "landline",
+     "official_name": "geographic ranges (02x-06x)",
+     "prefix": "5",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.comreg.ie/consumers-urged-to-check-new-contact-numbers-for-important-services-as-1850-1890-and-076-phone-numbers-are-withdrawn/",
+     "line_type": "landline",
+     "official_name": "geographic ranges (02x-06x)",
+     "prefix": "6",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.comreg.ie/consumers-urged-to-check-new-contact-numbers-for-important-services-as-1850-1890-and-076-phone-numbers-are-withdrawn/",
+     "line_type": "landline",
+     "official_name": "geographic ranges (071-074, 077-079)",
+     "prefix": "7",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "ComReg"
+  },
+  "IL": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.gov.il",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "50",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.gov.il",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "52",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.gov.il",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "53",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.gov.il",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "54",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.gov.il",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "55",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.gov.il",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "58",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.gov.il",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "2",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.gov.il",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "3",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.gov.il",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "4",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.gov.il",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "8",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.gov.il",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "9",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.gov.il",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "1800",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.gov.il",
+     "line_type": "ngn",
+     "official_name": "virtual service numbers",
+     "prefix": "1700",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "MoC"
+  },
+  "IN": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.trai.gov.in",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "6",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.trai.gov.in",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "7",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.trai.gov.in",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "8",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.trai.gov.in",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "9",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.trai.gov.in",
+     "line_type": "landline",
+     "official_name": "geographic ranges (delhi)",
+     "prefix": "11",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.trai.gov.in",
+     "line_type": "landline",
+     "official_name": "geographic ranges (mumbai)",
+     "prefix": "22",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.trai.gov.in",
+     "line_type": "landline",
+     "official_name": "geographic ranges (kolkata)",
+     "prefix": "33",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.trai.gov.in",
+     "line_type": "landline",
+     "official_name": "geographic ranges (chennai)",
+     "prefix": "44",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.trai.gov.in",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "1800",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.trai.gov.in",
+     "line_type": "ngn",
+     "official_name": "virtual service numbers",
+     "prefix": "1860",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "DoT / TRAI"
+  },
+  "IT": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.agcom.it",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "3",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.agcom.it",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "1",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.agcom.it",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "2",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.agcom.it",
+     "line_type": "ngn",
+     "official_name": "non-geographic service numbers",
+     "prefix": "199",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "AGCOM"
+  },
+  "JO": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.trc.gov.jo",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "77",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.trc.gov.jo",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "78",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.trc.gov.jo",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "79",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.trc.gov.jo",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "6",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.trc.gov.jo",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "TRC"
+  },
+  "MA": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.anrt.ma",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "6",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.anrt.ma",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "7",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.anrt.ma",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "5",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.anrt.ma",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "ANRT"
+  },
+  "MX": {
+   "note": "mexican mobile numbers share geographic area codes with landlines: the ift plan allocates blocks to carriers, not line types, so a 55 or 81 prefix says nothing about whether the line is mobile. only the freephone range is seeded; everything else is a carrier-adapter question and stays unknown without one.",
+   "ranges": [
+    {
+     "citation": "https://www.ift.org.mx",
+     "line_type": "tollfree",
+     "official_name": "freephone (0800)",
+     "prefix": "800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "IFT"
+  },
+  "MY": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.mcmc.gov.my",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "1",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.mcmc.gov.my",
+     "line_type": "landline",
+     "official_name": "geographic ranges (kl)",
+     "prefix": "3",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.mcmc.gov.my",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "4",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.mcmc.gov.my",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "5",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.mcmc.gov.my",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "6",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.mcmc.gov.my",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "7",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.mcmc.gov.my",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "8",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.mcmc.gov.my",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "9",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.mcmc.gov.my",
+     "line_type": "ngn",
+     "official_name": "virtual service numbers",
+     "prefix": "1300",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.mcmc.gov.my",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "1800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "MCMC"
+  },
+  "NG": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.ncc.gov.ng",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "70",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.ncc.gov.ng",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "80",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.ncc.gov.ng",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "81",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.ncc.gov.ng",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "90",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.ncc.gov.ng",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "91",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.ncc.gov.ng",
+     "line_type": "landline",
+     "official_name": "geographic ranges (lagos)",
+     "prefix": "1",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.ncc.gov.ng",
+     "line_type": "landline",
+     "official_name": "geographic ranges (abuja)",
+     "prefix": "9",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.ncc.gov.ng",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "NCC"
+  },
+  "NL": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.acm.nl/nl/telefoonnummers/nummers-en-codes-voor-telecomaanbieders/nummers-en-codes-telecomaanbieders-aanvragen",
+     "line_type": "other",
+     "note": "acm lists 085 together with 087 and 091 as numbers for personal-assistant and electronic communications services; 085 is the range used for national virtual numbers. classes as a virtual-number signal, not a mobile or landline claim",
+     "official_name": "elektronische communicatiediensten (085, virtual numbers)",
+     "prefix": "85",
+     "verified_on": "2026-10-08"
+    },
+    {
+     "citation": "https://www.acm.nl/nl/telefoonnummers/nummers-en-codes-voor-telecomaanbieders/nummers-en-codes-telecomaanbieders-aanvragen",
+     "line_type": "mobile",
+     "official_name": "mobile ranges (06x)",
+     "prefix": "6",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.acm.nl/nl/telefoonnummers/nummers-en-codes-voor-telecomaanbieders/nummers-en-codes-telecomaanbieders-aanvragen",
+     "line_type": "ngn",
+     "official_name": "business virtual numbers (088)",
+     "prefix": "88",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "ACM"
+  },
+  "NZ": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.mbie.govt.nz",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "2",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.mbie.govt.nz",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "3",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.mbie.govt.nz",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "4",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.mbie.govt.nz",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "6",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.mbie.govt.nz",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "7",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.mbie.govt.nz",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "9",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.mbie.govt.nz",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "800",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.mbie.govt.nz",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "508",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "MBIE (comcom numbering)"
+  },
+  "PE": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.gob.pe/mtc",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "9",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.gob.pe/mtc",
+     "line_type": "landline",
+     "official_name": "geographic ranges (lima)",
+     "prefix": "1",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.gob.pe/mtc",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "MTC / OSIPTEL"
+  },
+  "PH": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://ntc.gov.ph",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "905",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://ntc.gov.ph",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "906",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://ntc.gov.ph",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "907",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://ntc.gov.ph",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "908",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://ntc.gov.ph",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "909",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://ntc.gov.ph",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "91",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://ntc.gov.ph",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "92",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://ntc.gov.ph",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "93",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://ntc.gov.ph",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "94",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://ntc.gov.ph",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "95",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://ntc.gov.ph",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "96",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://ntc.gov.ph",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "97",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://ntc.gov.ph",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "98",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://ntc.gov.ph",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "99",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://ntc.gov.ph",
+     "line_type": "landline",
+     "official_name": "geographic ranges (metro manila)",
+     "prefix": "2",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://ntc.gov.ph",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "1800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "NTC"
+  },
+  "PK": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.pta.gov.pk",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "30",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.pta.gov.pk",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "31",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.pta.gov.pk",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "32",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.pta.gov.pk",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "33",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.pta.gov.pk",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "34",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.pta.gov.pk",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "35",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.pta.gov.pk",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "2",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.pta.gov.pk",
+     "line_type": "landline",
+     "official_name": "geographic ranges (lahore)",
+     "prefix": "42",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.pta.gov.pk",
+     "line_type": "landline",
+     "official_name": "geographic ranges (islamabad)",
+     "prefix": "51",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.pta.gov.pk",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "PTA"
+  },
+  "PT": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.anacom.pt",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "9",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.anacom.pt",
+     "line_type": "other",
+     "official_name": "voip range",
+     "prefix": "30",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.anacom.pt",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "2",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.anacom.pt",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "ANACOM"
+  },
+  "TR": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.btk.gov.tr",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "5",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.btk.gov.tr",
+     "line_type": "landline",
+     "official_name": "geographic ranges (istanbul)",
+     "prefix": "212",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.btk.gov.tr",
+     "line_type": "landline",
+     "official_name": "geographic ranges (ankara)",
+     "prefix": "312",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.btk.gov.tr",
+     "line_type": "ngn",
+     "official_name": "virtual service numbers",
+     "prefix": "850",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.btk.gov.tr",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "BTK / ICTA"
+  },
+  "US": {
+   "note": "in the north american numbering plan, line type is not encoded in the number itself: blocks are allocated to carriers and line type is a carrier-adapter question, never a range question. this table carries no rows on purpose; a us line-type signal without an adapter is unknown, not guessed.",
+   "ranges": [],
+   "regulator": "FCC (nanp administration)"
+  },
+  "ZA": {
+   "note": null,
+   "ranges": [
+    {
+     "citation": "https://www.icasa.org.za",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "61",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.icasa.org.za",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "71",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.icasa.org.za",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "72",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.icasa.org.za",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "73",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.icasa.org.za",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "74",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.icasa.org.za",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "76",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.icasa.org.za",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "79",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.icasa.org.za",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "81",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.icasa.org.za",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "82",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.icasa.org.za",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "83",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.icasa.org.za",
+     "line_type": "mobile",
+     "official_name": "mobile ranges",
+     "prefix": "84",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.icasa.org.za",
+     "line_type": "other",
+     "official_name": "voip ranges",
+     "prefix": "87",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.icasa.org.za",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "10",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.icasa.org.za",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "11",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.icasa.org.za",
+     "line_type": "landline",
+     "official_name": "geographic ranges",
+     "prefix": "12",
+     "verified_on": "null"
+    },
+    {
+     "citation": "https://www.icasa.org.za",
+     "line_type": "tollfree",
+     "official_name": "freephone",
+     "prefix": "800",
+     "verified_on": "null"
+    }
+   ],
+   "regulator": "ICASA"
+  }
+ },
+ "meta": {
+  "branch": "thephonetell",
+  "commit": "cfabc34ac38fb6d5c580a6c86355ee4e69ea75ae",
+  "means": "line type from the regulator's own allocation table, per market. a range says what a number is allocated for, never whether the line behind it is voip in service, and never whether it exists",
+  "ported_by": "tools/port_linetypes.py",
+  "source": "github.com/tinkrland/themailtell"
+ },
+ "providers": [
+  {
+   "citation": "https://www.twilio.com/docs/lookup/v2-api/line-type-intelligence",
+   "kind": "consumer_app",
+   "markets": [
+    "us",
+    "ca"
+   ],
+   "note": "google voice numbers are drawn from ordinary national blocks and are not distinguishable from carrier numbers by range. twilio's line type intelligence documentation names google voice as an example of non-fixed voip; a carrier lookup is the only reliable local evidence path, and absence of adapter evidence is unknown, never clean",
+   "prefixes": null,
+   "provider": "Google Voice",
+   "verified_on": "2026-10-08"
+  },
+  {
+   "citation": "https://www.twilio.com/docs/phone-numbers",
+   "kind": "cpaas",
+   "markets": [
+    "us",
+    "ca",
+    "gb",
+    "de",
+    "fr",
+    "au",
+    "in",
+    "br",
+    "mx",
+    "ng"
+   ],
+   "note": "twilio programmable voice numbers are drawn from national blocks and are not distinguishable by range; non-fixed voip line type from a carrier lookup is the evidence path",
+   "prefixes": null,
+   "provider": "Twilio",
+   "verified_on": "null"
+  },
+  {
+   "citation": "https://www.twilio.com/docs/lookup/v2-api/line-type-intelligence",
+   "kind": "consumer_app",
+   "markets": [
+    "us",
+    "ca"
+   ],
+   "note": "twilio's line type intelligence documentation names enflick (textnow's parent company) alongside google voice as an example of non-fixed voip numbers; range detection is not possible",
+   "prefixes": null,
+   "provider": "TextNow",
+   "verified_on": "2026-10-08"
+  },
+  {
+   "citation": "https://www.textfree.us",
+   "kind": "consumer_app",
+   "markets": [
+    "us"
+   ],
+   "note": "pinger/textfree voip numbers; not distinguishable by range",
+   "prefixes": null,
+   "provider": "TextFree",
+   "verified_on": "null"
+  },
+  {
+   "citation": "https://www.burnerapp.com",
+   "kind": "consumer_app",
+   "markets": [
+    "us",
+    "ca"
+   ],
+   "note": "subscription burner numbers layered on carrier numbers; not distinguishable by range",
+   "prefixes": null,
+   "provider": "Burner",
+   "verified_on": "null"
+  },
+  {
+   "citation": "https://hushed.com",
+   "kind": "consumer_app",
+   "markets": [
+    "us",
+    "ca",
+    "gb"
+   ],
+   "note": "hushed voip numbers; not distinguishable by range",
+   "prefixes": null,
+   "provider": "Hushed",
+   "verified_on": "null"
+  },
+  {
+   "citation": "https://www.mysudo.com",
+   "kind": "consumer_app",
+   "markets": [
+    "us",
+    "ca",
+    "gb",
+    "au",
+    "ie",
+    "fr",
+    "de",
+    "nl",
+    "ch",
+    "at",
+    "be",
+    "es",
+    "it",
+    "dk",
+    "nz",
+    "se",
+    "pt",
+    "fi",
+    "no",
+    "lu"
+   ],
+   "note": "mysudo issues multiple virtual numbers per account; not distinguishable by range",
+   "prefixes": null,
+   "provider": "MySudo",
+   "verified_on": "null"
+  },
+  {
+   "citation": "https://sonetel.com",
+   "kind": "business",
+   "markets": [
+    "us",
+    "gb",
+    "de",
+    "fr",
+    "nl",
+    "es",
+    "it",
+    "se",
+    "dk",
+    "ch",
+    "at",
+    "be",
+    "in",
+    "ae",
+    "ke",
+    "za",
+    "ng"
+   ],
+   "note": "sonetel virtual numbers across many markets; virtual ranges where they exist (gb 056, de 032, nl 085) are the local signal",
+   "prefixes": null,
+   "provider": "Sonetel",
+   "verified_on": "null"
+  },
+  {
+   "citation": "https://zadarma.com",
+   "kind": "business",
+   "markets": [
+    "us",
+    "gb",
+    "de",
+    "fr",
+    "nl",
+    "es",
+    "it",
+    "ch",
+    "at",
+    "be",
+    "pl",
+    "cz"
+   ],
+   "note": "zadarma voip numbers; virtual ranges where they exist are the local signal",
+   "prefixes": null,
+   "provider": "Zadarma",
+   "verified_on": "null"
+  },
+  {
+   "citation": "https://www.sipgate.de",
+   "kind": "business",
+   "markets": [
+    "de",
+    "gb",
+    "at"
+   ],
+   "note": "sipgate issues german numbers, including from geographic ranges, so a sipgate number can look exactly like a landline; range detection is not possible and this row documents that gap",
+   "prefixes": null,
+   "provider": "Sipgate",
+   "verified_on": "null"
+  },
+  {
+   "citation": "https://www.didww.com",
+   "kind": "cpaas",
+   "markets": [
+    "us",
+    "ca",
+    "gb",
+    "de",
+    "fr",
+    "nl",
+    "es",
+    "it",
+    "ch",
+    "at",
+    "be",
+    "au",
+    "nz",
+    "ie",
+    "se",
+    "dk",
+    "pt",
+    "tr",
+    "cy",
+    "il",
+    "jo",
+    "eg",
+    "ma",
+    "in",
+    "pk",
+    "bd",
+    "my",
+    "id",
+    "ph",
+    "mx",
+    "br",
+    "ar",
+    "cl",
+    "co",
+    "pe",
+    "za",
+    "ng",
+    "gh"
+   ],
+   "note": "didww wholesale did numbers across all seeded markets; virtual ranges where they exist are the local signal",
+   "prefixes": null,
+   "provider": "DIDWW",
+   "verified_on": "null"
+  }
+ ]
+}

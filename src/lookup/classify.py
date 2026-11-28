@@ -238,6 +238,18 @@ def partial(number):
     return answer
 
 
+def _line_type(value):
+    """the regulator's allocation for this number, when its market publishes a table.
+
+    thephonetell's tables answer this per market, which is stronger evidence than the plan class and
+    weaker than a carrier: a range is not a line. the answer carries its own withheld notes."""
+    try:
+        from src.lookup import line_type
+        return line_type.type_of(value)
+    except Exception as exc:                      # a missing table must not break a lookup
+        return {"line_type": None, "how": "the numbering table could not be read: {}".format(exc)}
+
+
 def classify(number, platform=None):
     """what the evidence says, what it cannot say, and nothing beyond that.
 
@@ -281,6 +293,9 @@ def classify(number, platform=None):
         detail = {"type": "mobile", "receive_text": True, "region": None,
                   "why": "cloud numbers in this market are issued in mobile ranges"}
     answer.update(detail)
+    # the regulator's own allocation for this number, beside the plan class: a second, stronger
+    # opinion about the range, with its citation, and the same honesty about what a range is
+    answer["line_type"] = _line_type(number)
     answer["privacy"] = {"derived_from": "the market's numbering plan, read locally",
                          "network": "no request leaves the machine",
                          "retention": "nothing is stored"}

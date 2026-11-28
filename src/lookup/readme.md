@@ -297,3 +297,38 @@ one the table does not carry.
 - **us, ca and the other 25 nanp members**: `line type is a carrier question` for every number, because the plan does not encode it, while country, territory and region come straight from the area code. the honest output is `type: unknown` plus a place.
 - **se, pl, lt, nl, au**: market level evidence only: the country's cloud numbers are issued in mobile ranges. that answers "is a number from here the right class", never "is this particular number a mobile".
 - **everything else**: `unknown`, with the market named as unseeded. guessing a line type from an unfamiliar plan is how a lookup tool starts lying politely.
+
+## the kind of line, from the regulator
+
+the plan says what a range is *for*, and for thirty-six markets somebody publishes that: the numbering
+regulator. `src/lookup/line_type.py` reads a table ported from `tinkrland/themailtell` on its
+`thephonetell` branch (`tools/port_linetypes.py` is the one-time port, and it records the source commit in
+the data it writes).
+
+    $ heyphony lookup +447700900123
+    ...
+    "line_type": {"market": "GB", "line_type": "mobile",
+                  "official_name": "mobile services numbers (077)",
+                  "citation": "https://www.ofcom.org.uk/...", "verified_on": "2026-10-08",
+                  "virtual_signal": null, "verified": true,
+                  "withheld": {"in_service": "...", "voip": "..."}}
+
+the types are the regulator's vocabulary: `mobile`, `landline`, `tollfree`, `ngn`, `other`.
+
+### a range is not a line, and voip is not in the digits
+
+the source is honest about both, and so is this: a range says what a number is allocated for and nothing
+about whether the line exists, whose it is, or what answers it. voip is a provider question, because a
+consumer app draws its numbers from the same national blocks as a carrier, so `line_type` never claims
+voip. what it does carry is `virtual_signal`, for the ranges a regulator designates for
+location-independent services (the uk's 056), which is a fact about the block.
+
+and a market whose plan encodes no line type answers unknown with the market's own note rather than a
+guess: in the north american numbering plan, blocks are allocated to carriers, so line type is a
+carrier-adapter question. `heyphony bar block-type` refuses nothing there, because unknown cannot match a
+type.
+
+### the same table is what barring reads
+
+`block-type` and `block-virtual` on `bar` are this file, read from the other side: a person who does not
+want a kind of number to reach them sets one policy, and the door and the outgoing rails both ask it.

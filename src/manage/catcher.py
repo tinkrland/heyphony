@@ -9,7 +9,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from src.manage import allow, inbox
+from src.manage import allow, barring, dnd, inbox
 from src.setup import routes
 
 
@@ -49,12 +49,35 @@ def normalize(payload, provider=None):
     return entry
 
 
+def _barred(sender):
+    """the barring answer for an arrival, as a refusal reason or None. reloaded per message like the
+    allowlist, so an edit lands on the next text."""
+    try:
+        said = barring.barred(sender, "incoming", barring.load())
+    except Exception:
+        return None
+    return "barred: " + said["why"] if said.get("blocked") else None
+
+
 def make_handler(token=None, path=None, policy=None, refused=None, on_store=None):
     class Handler(BaseHTTPRequestHandler):
         def _store(self, payload, provider):
             entry = normalize(payload, provider)
             # reloaded per message: an edit to the policy takes effect on the next text, not the next restart
-            allowed, why = allow.decide(entry.get("sender"), policy or allow.load())
+            door = policy or allow.load()
+            allowed, why = allow.decide(entry.get("sender"), door)
+            listed = allow.normalize_number(entry.get("sender")) in [
+                allow.normalize_number(n) for n in (door.get("allow_numbers") or [])]
+            if allowed:
+                # the two policies that sit beside the door, asked in the order a phone asks them:
+                # is this kind of line welcome at all, and is this hour a bad time
+                held = _barred(entry.get("sender"))
+                if held:
+                    allowed, why = False, held
+                else:
+                    quiet = dnd.decide(entry.get("sender"), "texts", dnd.load(), listed=listed)
+                    if quiet.get("active") and quiet.get("action") == "refuse":
+                        allowed, why = False, "dnd: " + quiet["why"]
             if not allowed:
                 allow.record_refusal(entry.get("sender"), why, refused)
                 # a refused sender is still news: somebody tried to reach this number, and the

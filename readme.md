@@ -345,6 +345,24 @@ it downloads the same tree and puts `heyphony` on your path, needing python3 and
 
 if python is the tool you reach for, there is a third door onto the same code: `pip install heyphony` is the same package, from the same source, with the same commands. it is on pypi as `heyphony 0.3.0`, uploaded on 2026-11-13, and it needs nothing outside the standard library. it runs on python 3.8 upward, which is a check rather than a claim: the wheel on the index was installed into a clean 3.8.20 and a clean 3.11, and each answered `--version`, `doctor` and `live` out of its own site-packages. [pypi/publish.md](pypi/publish.md) is the runbook.
 
+### three services beside the allowlist, and the kinds of number they refuse
+
+a number has carried three more policies than an allowlist since before any of this: what it refuses, when
+it stays quiet, and what it does with a second call. each is one json file, read at the door, and each
+names the lever it actually has.
+
+    heyphony bar class all_incoming            # nothing arrives
+    heyphony bar block-type mobile             # the regulator's table, not a guess
+    heyphony bar block-virtual on              # the ranges designated for location-independent services
+    heyphony dnd mode hours
+    heyphony dnd hours 22:00-07:00             # the caller hears ringback, or voicemail: the answer
+                                               # says which lever did it
+    heyphony waiting mode wait                 # 486, 180 Ringing, or a second call answered
+
+barring is opt-in because the allowlist is already closed, a class this build cannot enforce is reported
+as unenforced rather than quietly doing nothing, and voip is never claimed from a prefix: it is a provider
+question, and `block-virtual` is the honest one-bit version of it.
+
 ### other offerings
 
 - mcp server (in development) @ `mcp` branch

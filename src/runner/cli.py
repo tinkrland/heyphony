@@ -375,6 +375,89 @@ def cmd_allow(args):
     return 0
 
 
+def cmd_dnd(args):
+    """show the quiet hours policy, or make one edit to it."""
+    from src.manage import dnd
+    policy = dnd.load()
+    if args.action is None:
+        _out({"policy": policy, "means": dnd.explain(policy), "modes": list(dnd.MODES),
+              "channels": list(dnd.CHANNELS), "actions": list(dnd.ACTIONS),
+              "refused": dnd.REFUSED, "path": str(dnd.policy_path())})
+        return 0
+    if args.action == "check":
+        _out(dnd.decide(args.value, args.channel or "texts", policy))
+        return 0
+    changed, note = dnd.apply(policy, args.action, args.value)
+    if not note["ok"]:
+        _out(note)
+        return 2
+    path = dnd.save(changed)
+    _out({**note, "means": dnd.explain(changed), "saved": str(path)})
+    return 0
+
+
+def cmd_waiting(args):
+    """what a second call does while the first one is up."""
+    from src.manage import waiting
+    policy = waiting.load()
+    if args.action is None:
+        _out({"policy": policy, "plan": waiting.plan(policy.get("mode")),
+              "means": waiting.explain(policy), "refused": waiting.REFUSED,
+              "path": str(waiting.policy_path())})
+        return 0
+    if args.action == "plan":
+        _out(waiting.plan(args.value))
+        return 0
+    if args.action == "check":
+        _out(waiting.decide(args.value, policy))
+        return 0
+    changed, note = waiting.apply(policy, args.action, args.value)
+    if not note["ok"]:
+        _out(note)
+        return 2
+    path = waiting.save(changed)
+    _out({**note, "plan": waiting.plan(changed["mode"]), "means": waiting.explain(changed),
+          "saved": str(path)})
+    return 0
+
+
+def cmd_bar(args):
+    """what this number refuses, by class, by number and by kind of line."""
+    from src.lookup import line_type
+    from src.manage import barring
+    policy = barring.load()
+    if args.action is None:
+        _out({"policy": policy, "means": barring.explain(policy), "classes": list(barring.CLASSES),
+              "line_types": list(line_type.LINE_TYPES), "unenforced": barring.unenforced(policy),
+              "refused": barring.REFUSED, "path": str(barring.policy_path())})
+        return 0
+    if args.action == "check":
+        said = barring.barred(args.value, args.direction or "incoming", policy)
+        said["line_type"] = line_type.type_of(args.value)
+        _out(said)
+        return 1 if said.get("blocked") else 0
+    changed, note = barring.apply(policy, args.action, args.value)
+    if not note["ok"]:
+        _out(note)
+        return 2
+    path = barring.save(changed)
+    _out({**note, "means": barring.explain(changed), "saved": str(path)})
+    return 0
+
+
+def _barring_stop(number):
+    """the outgoing half of barring, asked once before anything leaves the machine."""
+    from src.manage import barring
+    try:
+        said = barring.barred(number, "outgoing", barring.load())
+    except Exception:
+        return None
+    if not said.get("blocked"):
+        return None
+    return {"sent": False, "placed": False, "blocked": True, "class": said["class"], "why": said["why"],
+            "means": "barring stopped this before it left: `heyphony bar` shows the policy"}
+
+
 def _live_task(args):
     """the calling lane's gate, asked here too: a call we place is still somebody's phone ringing.
 
@@ -574,6 +657,10 @@ def cmd_voicemail(args):
               "usage": 'heyphony voicemail --to +15551234567 --message "sorry we missed you" --send',
               "refuses": voicemail.REFUSES})
         return 1
+    stopped = _barring_stop(args.to)
+    if stopped:
+        _out(stopped)
+        return 1
     answer = voicemail.leave(args.to, args.message, wait=args.wait, allow=bool(args.send))
     if args.curl:
         answer["curl"] = voicemail.as_curl(voicemail.dial_request(dict(os.environ), args.to,
@@ -652,6 +739,10 @@ def cmd_send(args):
     if not from_number:
         _out({"sent": False, "why": "no sender number",
               "how": "pass --from +1... or set HEYPHONY_SIP_DID to the did this provider holds"})
+        return 1
+    stopped = _barring_stop(args.to)
+    if stopped:
+        _out(stopped)
         return 1
     answer = outbox.send(provider=provider, from_number=from_number, to=args.to, text=args.text,
                          allow=bool(args.send), store=not args.no_store)
@@ -747,6 +838,21 @@ def build_parser():
     i.set_defaults(func=cmd_inbox)
     w = sub.add_parser("serve"); w.add_argument("--port", type=int, default=8099)
     w.add_argument("--token"); w.set_defaults(func=cmd_serve)
+    dn = sub.add_parser("dnd", help="quiet hours: what is held back, and by which lever")
+    dn.add_argument("action", nargs="?", help="mode|action|hours|channel|allow-listed|check, or nothing to show")
+    dn.add_argument("value", nargs="?", help="the value for the action")
+    dn.add_argument("--channel", default=None, help="calls|texts|voicemail, for `check`")
+    dn.set_defaults(func=cmd_dnd)
+    wt = sub.add_parser("waiting", help="what a second call does while the first one is up")
+    wt.add_argument("action", nargs="?", help="mode|plan|check, or nothing to show")
+    wt.add_argument("value", nargs="?", help="the mode, or the second caller for `check`")
+    wt.set_defaults(func=cmd_waiting)
+    br = sub.add_parser("bar", help="what this number refuses, by class, number or kind of line")
+    br.add_argument("action", nargs="?", help="class|unclass|block|unblock|block-type|unblock-type|"
+                                              "block-virtual|home|allow-listed|check, or nothing to show")
+    br.add_argument("value", nargs="?", help="the class, number or type")
+    br.add_argument("--direction", default="incoming", help="incoming|outgoing, for `check`")
+    br.set_defaults(func=cmd_bar)
     al = sub.add_parser("allow", help="who the agent will hear from: a list, a home country, or chosen countries")
     al.add_argument("action", nargs="?", choices=[
         "mode", "home", "allow", "unallow", "block", "unblock", "allow-country", "unallow-country",
