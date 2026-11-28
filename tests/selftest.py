@@ -31,6 +31,15 @@ from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, Thread
 sys.dont_write_bytecode = True
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+# the suite must not read this host's own policies: a person who barred mobile numbers, or set
+# quiet hours, on the machine running the tests would otherwise change what a test about the door
+# decides, and the failure would look like a code bug. both files the catcher reads are pointed at
+# a temp dir, and a test below pins that they bar nothing and are quiet at no hour here.
+_SUITE_POLICIES = tempfile.mkdtemp(prefix="heyphony-suite-")
+os.environ["HEYPHONY_BARRING"] = str(pathlib.Path(_SUITE_POLICIES) / "barring.json")
+os.environ["HEYPHONY_DND"] = str(pathlib.Path(_SUITE_POLICIES) / "dnd.json")
+
 sys.path.insert(0, str(ROOT))
 
 from src.runner import cli as telephony_cli
@@ -6176,6 +6185,13 @@ class TestBarring(unittest.TestCase):
 
 
 class TestTheDoorAsksAllThree(unittest.TestCase):
+    def test_this_suite_bars_nothing_and_is_quiet_at_no_hour(self):
+        """the two policies the catcher reads belong to a temp dir here, so a host's own settings cannot
+        decide a test. if this fails, a stray write reached the suite's policy file."""
+        from src.manage import barring, dnd
+        self.assertFalse(barring.load()["classes"], "the suite's barring policy bars something")
+        self.assertEqual(dnd.load()["mode"], "off", "the suite's quiet hours are on")
+
     """the catcher asks admission, then kinds, then the clock, in that order and before storing."""
 
     def setUp(self):
@@ -6183,10 +6199,17 @@ class TestTheDoorAsksAllThree(unittest.TestCase):
         self.allow, self.barring, self.dnd, self.inbox = allow, barring, dnd, inbox
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.env = {}
+        # restored, never popped: popping would leave the suite reading this host's own policy files for
+        # every test after this class, which is the failure this class exists to prevent
+        self.saved = {k: os.environ.get(k)
+                      for k in ("HEYPHONY_BARRING", "HEYPHONY_DND", "HEYPHONY_ALLOW")}
 
     def tearDown(self):
-        for key in ("HEYPHONY_BARRING", "HEYPHONY_DND", "HEYPHONY_ALLOW"):
-            os.environ.pop(key, None)
+        for key, was in self.saved.items():
+            if was is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = was
 
     def point(self, module, name, payload):
         path = self.tmp / name
