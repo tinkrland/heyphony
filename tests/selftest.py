@@ -5912,6 +5912,58 @@ class TestTheCallbackIsADebt(unittest.TestCase):
         self.assertIn("refused", said)
 
 
+class TestAPromiseCanCarrySomethingToSay(unittest.TestCase):
+    """a callback with a message is the voicemail rail's job, and the promise is kept by that rail."""
+
+    def setUp(self):
+        from src.manage import callback
+        self.callback = callback
+        self.store = pathlib.Path(tempfile.mkdtemp()) / "cb.jsonl"
+
+    def add(self, **kw):
+        row, note = self.callback.add("+15551234567", "2026-11-28T15:00", path=self.store,
+                                      now=1795852800, tz="UTC", **kw)
+        self.assertTrue(note.get("ok"), note)
+        return row
+
+    def test_the_message_rides_on_the_row(self):
+        row = self.add(message="  sorry we missed you  ")
+        self.assertEqual(row["message"], "sorry we missed you")
+
+    def test_a_promise_without_a_message_carries_no_key(self):
+        self.assertNotIn("message", self.add())
+
+    def test_a_message_past_the_rails_cap_is_refused_by_name(self):
+        row, note = self.callback.add("+15551234567", "2026-11-28T15:00", path=self.store,
+                                      now=1795852800, tz="UTC", message="x" * 1300)
+        self.assertIsNone(row)
+        self.assertIn("capped", note["why"])
+
+    def test_a_message_goes_out_through_the_voicemail_rail(self):
+        def runner(argv):
+            return True, argv
+
+        ok, argv = self.callback.place(self.add(message="the part is ordered"), runner=runner)
+        self.assertEqual(argv[:3], ["heyphony", "voicemail", "--to"])
+        self.assertIn("--message", argv)
+        self.assertNotIn("--send", argv, "the gate is the timer runner's decision, never the row's")
+
+    def test_the_gate_is_passed_through_and_not_assumed(self):
+        row = self.add(message="the part is ordered")
+        self.assertIn("--send", self.callback.place(row, runner=lambda a: (True, a), allow=True)[1])
+        self.assertNotIn("--send", self.callback.place(row, runner=lambda a: (True, a))[1])
+
+    def test_no_message_still_dials_the_rail_that_dials(self):
+        argv = self.callback.place({"to": "+15551234567"}, runner=lambda a: (True, a))[1]
+        self.assertEqual(argv, ["heyphony", "live", "--dial", "+15551234567"])
+
+    def test_the_command_index_names_the_message_flag(self):
+        page = (ROOT / "src/setup/commands/readme.md").read_text()
+        self.assertIn("heyphony callback", page)
+        page = (ROOT / "src/manage/readme.md").read_text()
+        self.assertIn("--message", page)
+
+
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
     result = unittest.TextTestRunner(verbosity=0).run(suite)

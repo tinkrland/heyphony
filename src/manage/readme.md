@@ -38,6 +38,11 @@ or a wait from now. a name is not a number, and the same number at the same hour
 two. the limit is in the verb that keeps it: nothing here runs while the host sleeps, so an hour the host
 missed is reported as overdue and can be marked missed, not quietly dropped.
 
+a promise can carry something to say. with `--message` the call is placed by the voicemail rail, which dials
+once and speaks once, so a callback that reaches a machine still leaves the sentence it was owed. without one
+it is the plain dial. `--send` is passed through rather than assumed, because whether anything may ring is the
+timer runner's decision and not the row's.
+
 ## the two states, as folders
 
 `turnedon/` and `turnedoff/` are not modules, they are the two routing worlds, and each has its own page because the difference is not a setting. when the host is up, texts are posted to a url this host is serving and calls ring a client this host is running. when it is down, a vendor with carrier side forwarding emails the text and the voicemail, and a vendor without it holds nothing, so the message is simply gone. the per vendor table is in `turnedoff/readme.md` and the data behind it is `../providers.py`.

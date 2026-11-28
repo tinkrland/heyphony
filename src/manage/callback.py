@@ -20,6 +20,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 STATUSES = ("pending", "placed", "missed", "cancelled")
+# the same ceiling the speaking rail enforces, so a promise cannot be longer than its message
+MAX_MESSAGE = 1200
 DEFAULT_GRACE_MINUTES = 15
 E164 = re.compile(r"\+[1-9][0-9]{6,14}")
 
@@ -27,6 +29,7 @@ REFUSED = {
     "call-now": "a callback with no hour is a call, and `live --dial` is the verb for that",
     "no-hour": "a promise without an hour is a wish",
     "twice": "the same number at the same hour is one promise, not two",
+    "too-much-to-say": "a callback message is capped at {limit} characters, the same cap the voicemail rail speaks",
     "promise-beyond-the-host": "nothing here runs while the host sleeps, so an hour the host misses is "
                                "reported missed rather than pretended",
     "a-name-not-a-number": "a callback dials an e164 number, and a contact name is not one",
@@ -130,7 +133,7 @@ def _rewrite(rows, path=None):
     return target
 
 
-def add(to, at, note=None, tz=None, path=None, now=None):
+def add(to, at, note=None, tz=None, path=None, now=None, message=None):
     number = str(to or "").strip()
     if not E164.fullmatch(number):
         return None, {"ok": False, "why": REFUSED["a-name-not-a-number"]}
@@ -141,11 +144,16 @@ def add(to, at, note=None, tz=None, path=None, now=None):
     for row in load(path):
         if row.get("to") == number and row.get("at") == when and row.get("status") == "pending":
             return row, {"ok": True, "already": True, "id": row.get("id")}
+    said = str(message or "").strip()
+    if len(said) > MAX_MESSAGE:
+        return None, {"ok": False, "why": REFUSED["too-much-to-say"].format(limit=MAX_MESSAGE)}
     ident = f"cb-{when}-{abs(hash((number, when))) % 10000:04d}"
     row = {"id": ident, "to": number, "at": when, "at_tz": zone, "note": note,
            "status": "pending",
            "created_at": int(now if now is not None else time.time()),
            "means": "a call owed at this hour, kept by whatever runs `callback due --place`"}
+    if said:
+        row["message"] = said
     _append(row, path)
     return row, {"ok": True, "id": ident, "at": when, "at_tz": zone}
 
@@ -179,12 +187,24 @@ def mark(ident, status, path=None, now=None):
     return found, {"ok": True, "id": ident, "status": status}
 
 
-def place(row, runner=None, env=None):
-    """one call, placed by the rail that already places calls, and never by a second implementation."""
+def place(row, runner=None, env=None, allow=False):
+    """keep the promise through the rail that already keeps calls, never a second dialler.
+
+    two routes because a callback has two shapes. with something to say it is the voicemail rail, which
+    dials once and speaks once. without it is the dial the live rail already places. neither gate is
+    decided here: `allow` is what the person running the timer chose, and a shut gate leaves the rail
+    drafting rather than the callback pretending it rang.
+    """
     env = env if env is not None else os.environ
-    placer = env.get("HEYPHONY_CALLBACK_PLACER")
     number = str(row.get("to"))
-    argv = (shlex.split(placer) + [number]) if placer else ["heyphony", "live", "--dial", number]
+    said = str(row.get("message") or "").strip()
+    if said:
+        argv = ["heyphony", "voicemail", "--to", number, "--message", said]
+        if allow:
+            argv.append("--send")
+    else:
+        placer = env.get("HEYPHONY_CALLBACK_PLACER")
+        argv = (shlex.split(placer) + [number]) if placer else ["heyphony", "live", "--dial", number]
     if runner is not None:
         return runner(argv)
     done = subprocess.run(argv, capture_output=True, text=True, timeout=120)

@@ -577,7 +577,8 @@ def cmd_callback(args):
               "path": str(callback.rows_path())})
         return 0
     if action == "add":
-        row, note = callback.add(args.to, args.at, note=args.note, tz=args.tz)
+        row, note = callback.add(args.to, args.at, note=args.note, tz=args.tz,
+                                 message=getattr(args, "message", None))
         if not note.get("ok"):
             _out(note)
             return 2
@@ -596,7 +597,7 @@ def cmd_callback(args):
         if args.place and owed:
             placed = []
             for row in owed:
-                ok, answer = callback.place(row)
+                ok, answer = callback.place(row, allow=bool(getattr(args, "send", False)))
                 callback.mark(row["id"], "placed" if ok else "missed")
                 placed.append({"id": row["id"], "to": row["to"], "placed": ok, "said": answer})
             said["placed"] = placed
@@ -873,6 +874,10 @@ def build_parser():
     cbp.add_argument("--at", default=None, help="2026-11-29T09:00, 09:00, or in 2h")
     cbp.add_argument("--tz", default=None, help="the zone the hour was said in")
     cbp.add_argument("--note", default=None, help="why this call is owed")
+    cbp.add_argument("--message", default=None,
+                     help="something to say if the call reaches a machine: spoken by the voicemail rail")
+    cbp.add_argument("--send", action="store_true",
+                     help="with --place and a message, let the speaking rail really dial")
     cbp.add_argument("--status", default=None, help="placed|missed|cancelled, for mark")
     cbp.add_argument("--place", action="store_true", help="actually dial what this hour owes")
     cbp.set_defaults(func=cmd_callback)
