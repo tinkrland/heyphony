@@ -1,9 +1,11 @@
 # test-apple: an iMessage identity that is an address, on a mac somebody else racks
 
-this branch exists because one lane was abandoned and a cheaper one was not. a real iMessage identity with a
+this branch exists because a lane was abandoned that never had to be. a real iMessage identity with a
 phone number needs a sim or an esim activated inside an iphone, because the number is registered with apple
-from the handset itself. that project is over. what is left is the next best thing, and it is not nothing: an
-apple id whose only identifier is an email address still signs into messages and still sends blue.
+from the handset itself, and that project is over. but the number was only ever one way in. iMessage on a mac
+signs in with an apple id, and an apple id can be an icloud address created for free, so an identity that needs
+no sim, no esim, no iphone and no phone number is not a consolation prize: it is iMessage, and the address is
+what a recipient sees instead of a number.
 
 so the claim this branch tests is narrow and checkable. one rented mac mini can hold a fleet of isolated,
 email-only apple ids, one macOS user account each, bridged to http by open source software, and the effective
@@ -14,11 +16,22 @@ cost per identity lands in single digit currency rather than the price of a phon
 | lane | what the identity is | state |
 | --- | --- | --- |
 | phone number | an esim in an iphone, so the number is real and apple sees a handset | abandoned, and this branch does not bring it back |
-| email only | an apple id that is only an address, signed in on a mac | this branch |
+| byo apple id, email only | an apple id whose identifier is an icloud address, signed in on a mac. no sim, no esim, no iphone, no number | this branch |
 
-the difference is not cosmetic. an email-only identity is blue and it is not a number: a recipient sees an
+the difference is what a recipient sees, and only that. an email-only identity is blue in the thread and it is
+not a number: a recipient sees an
 address, there is no green fallback to a handset that has neither, and a number-shaped promise breaks at the
 first reply. that is why `refused` names it rather than leaving it implied.
+
+### an icloud address is the whole requirement
+
+an apple id is an account, not a device. an icloud address can be created for free, signed into messages on a
+rented mac, and from that moment the address is a real imessage identity: blue bubbles, read receipts, tapbacks,
+group threads. nothing in that path asks for a phone number, and nothing asks for an iphone, an esim or a sim.
+
+what the phone-number lane buys is a different identifier, not a different capability, and it is the only part
+that needs hardware: the number is registered with apple from the handset itself. that is why it is abandoned
+here and why this branch does not treat the address as a downgrade.
 
 ## why one mac holds more than one identity
 

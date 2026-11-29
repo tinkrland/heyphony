@@ -88,12 +88,17 @@ LANES = {
         "why": "true iMessage with a phone number needs an esim activated in an iphone, and that project was "
                "abandoned. nothing on this branch brings it back",
     },
-    "email-only": {
+    "byo-apple-id": {
         "state": "this branch",
-        "why": "a bring-your-own apple id that is only an email address: blue bubbles, an address instead of a "
-               "number, and no green fallback to a handset that has neither",
+        "why": "bring your own apple id whose identifier is an email address. this is not a fallback: signing "
+               "messages into it on a mac registers the address as a real imessage identity, with no sim, no esim, no "
+               "iphone and no phone number anywhere in the path",
+        "requires": ["a mac", "an apple id", "an email address for that apple id"],
     },
 }
+
+PHONE_NUMBER_LANE_NEEDS = ["an esim activated inside an iphone", "a phone number apple can see the handset for"]
+ALIASES = {"email-only": "byo-apple-id", "email": "byo-apple-id", "byo": "byo-apple-id"}
 
 # what one concurrent user session costs. messages plus a bridge server is a small app but a real one, and the
 # figure is an assumption with a range rather than a measurement, which is why it is named here and printed.
@@ -103,7 +108,7 @@ USABLE_SHARE = 0.75
 FIRST_PORT = 1234
 
 REFUSED = {
-    "a-number-you-do-not-own": "hand out a phone number this host does not hold: an email-only apple id is an "
+    "a-number-you-do-not-own": "hand out a phone number this host does not hold: a byo apple id is an "
                                "address, and pretending otherwise breaks at the first recipient who replies",
     "one-apple-id-across-accounts": "sign several user accounts into the same apple id: the sessions fight over "
                                     "one messages database and the isolation claim becomes a story",
@@ -216,6 +221,12 @@ def plan(host_name, accounts, bridge="bluebubbles"):
                        REFUSED["assume-apple-will-not-notice"]],
             "means": f"{count} email-only apple ids on one rented mac, {ceiling['min']}-{ceiling['max']} the "
                      "machine can hold, none of it proven until an iphone answers one of them"}
+
+
+def lane(name):
+    """one lane by name, with the older spelling still answering: a rename must not break a caller."""
+    key = ALIASES.get(str(name or "").strip().lower(), str(name or "").strip().lower())
+    return LANES.get(key)
 
 
 def explain(rows=None):

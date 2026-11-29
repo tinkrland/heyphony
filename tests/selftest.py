@@ -23,8 +23,8 @@ class TestTheLaneIsAnAddressNotANumber(unittest.TestCase):
         self.assertIn("iphone", lane["why"])
 
     def test_this_branch_is_the_email_only_lane(self):
-        self.assertEqual(testapple.LANES["email-only"]["state"], "this branch")
-        self.assertIn("address", testapple.LANES["email-only"]["why"])
+        self.assertEqual(testapple.LANES["byo-apple-id"]["state"], "this branch")
+        self.assertIn("address", testapple.LANES["byo-apple-id"]["why"])
 
     def test_no_host_pretends_to_hand_out_a_number(self):
         for row in testapple.hosts():
@@ -269,6 +269,40 @@ class TestThePageSaysTheSame(unittest.TestCase):
 
     def test_the_page_does_not_claim_a_verified_price(self):
         self.assertIn("verified: false", self.page().lower())
+
+
+class TestTheAddressIsTheWholeRequirement(unittest.TestCase):
+    """a byo apple id needs a mac and an address. the esim and the handset belong to the other lane."""
+
+    def setUp(self):
+        import testapple
+        self.ta = testapple
+
+    def test_the_lane_names_only_what_it_actually_needs(self):
+        lane = self.ta.lane("byo-apple-id")
+        self.assertEqual(lane["state"], "this branch")
+        self.assertEqual(lane["requires"], ["a mac", "an apple id", "an email address for that apple id"])
+
+    def test_no_requirement_names_a_sim_an_esim_an_iphone_or_a_number(self):
+        for need in self.ta.lane("byo-apple-id")["requires"]:
+            for word in ("sim", "esim", "iphone", "phone", "number"):
+                self.assertNotIn(word, need.lower(), f"{need} smuggles in {word}")
+
+    def test_the_esim_lane_is_a_separate_fact_and_still_abandoned(self):
+        self.assertEqual(self.ta.LANES["phone-number"]["state"], "abandoned")
+        self.assertIn("esim", " ".join(self.ta.PHONE_NUMBER_LANE_NEEDS).lower())
+        self.assertIn("iphone", " ".join(self.ta.PHONE_NUMBER_LANE_NEEDS).lower())
+
+    def test_the_page_never_calls_this_a_fallback_or_the_next_best_thing(self):
+        page = pathlib.Path("readme.md").read_text().lower()
+        self.assertNotIn("next best thing", page)
+        self.assertIn("not a consolation prize", page)
+        self.assertIn("### an icloud address is the whole requirement", page)
+
+    def test_the_old_spelling_still_answers(self):
+        for alias in ("email-only", "email", "byo"):
+            self.assertEqual(self.ta.lane(alias)["state"], "this branch", alias)
+        self.assertIsNone(self.ta.lane("nonsense"))
 
 
 class TestTheClientWasReadOffTheRoutes(unittest.TestCase):
