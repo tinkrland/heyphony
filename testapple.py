@@ -94,11 +94,35 @@ LANES = {
                "messages into it on a mac registers the address as a real imessage identity, with no sim, no esim, no "
                "iphone and no phone number anywhere in the path",
         "requires": ["a mac", "an apple id", "an email address for that apple id"],
+        "address_source": "an inbox the email lane already runs, carlyemail or agentmail, or an icloud address",
     },
 }
 
 PHONE_NUMBER_LANE_NEEDS = ["an esim activated inside an iphone", "a phone number apple can see the handset for"]
 ALIASES = {"email-only": "byo-apple-id", "email": "byo-apple-id", "byo": "byo-apple-id"}
+
+# where the address comes from. the omni branch already provisions mailboxes, and an apple id can be created
+# with any address, so the identity and the inbox can be one thing rather than two.
+ADDRESS_SOURCES = {
+    "carlyemail": {"free": "3 inboxes and 1000 emails a month, custom domain included, no card",
+                    "address": "one inbox per identity, on a domain you own",
+                    "source": "omni branch, email/email_lane.py PROVIDERS", "verified": True,
+                    "verified_what": "the free tier and the custom domain, from their own page"},
+    "agentmail": {"free": "agentmail.to addresses only: a custom domain is a paid-plan feature",
+                   "address": "one inbox per identity",
+                   "source": "omni branch, email/email_lane.py PROVIDERS", "verified": True,
+                   "verified_what": "the domain paywall, per the owner; the plan figures are still unread"},
+    "icloud": {"free": "an icloud address created alongside the apple id",
+                "address": "the apple id itself", "source": "apple's own signup", "verified": False,
+                "verified_what": "nobody here has created one on a rented mac"},
+}
+
+APPLE_ACCOUNT_2FA = {
+    "what": "apple id creation and sign-in normally ask for two-factor: a trusted phone number, or a trusted device",
+    "not_the_identity": "that number is apple's account security, not the imessage identity, which stays an address",
+    "options": ["a trusted device on the rented mac, enrolled once", "one number reused for every account, which links them in apple's eyes"],
+    "means": "the lane needs no esim and no number as an identity, and may still need one number once, at account creation",
+}
 
 # what one concurrent user session costs. messages plus a bridge server is a small app but a real one, and the
 # figure is an assumption with a range rather than a measurement, which is why it is named here and printed.
@@ -108,6 +132,12 @@ USABLE_SHARE = 0.75
 FIRST_PORT = 1234
 
 REFUSED = {
+    "one-address-two-identities": "point two seats at one mailbox: an apple id is unique, so two identities on one "
+                                  "address are one identity with two stories",
+    "a-number-for-the-identity": "call the trusted phone number an identity: it is apple's account security, and "
+                                 "the address is what a recipient sees",
+    "an-icloud-address-only": "claim only an icloud address works: an apple id can be created with a mailbox you "
+                              "already run, which is the whole reason the email lane is in this page",
     "a-number-you-do-not-own": "hand out a phone number this host does not hold: a byo apple id is an "
                                "address, and pretending otherwise breaks at the first recipient who replies",
     "one-apple-id-across-accounts": "sign several user accounts into the same apple id: the sessions fight over "
@@ -227,6 +257,28 @@ def lane(name):
     """one lane by name, with the older spelling still answering: a rename must not break a caller."""
     key = ALIASES.get(str(name or "").strip().lower(), str(name or "").strip().lower())
     return LANES.get(key)
+
+
+def address_plan(provider, count, domain="agents.example"):
+    """one mailbox per identity, because the same address can be the apple id and the inbox the agent reads."""
+    row = ADDRESS_SOURCES.get(str(provider or "").strip().lower())
+    if not row:
+        return {"ok": False, "why": "no such address source", "sources": sorted(ADDRESS_SOURCES)}
+    try:
+        seats = int(count)
+    except (TypeError, ValueError):
+        return {"ok": False, "why": "count must be a whole number"}
+    if seats <= 0:
+        return {"ok": False, "why": "no identities, no addresses"}
+    if row["address"].startswith("one inbox") and not str(domain or "").strip().count("."):
+        return {"ok": False, "why": "a custom-domain inbox needs a domain that has a dot in it"}
+    rows = [{"n": n, "address": f"im{n:02d}@{str(domain).strip()}", "apple_id": f"im{n:02d}@{str(domain).strip()}",
+             "also": "the same mailbox the email lane reads, so one identity answers two rails"}
+            for n in range(1, seats + 1)]
+    return {"ok": True, "provider": str(provider).strip().lower(), "domain": str(domain).strip(), "seats": rows,
+            "two_factor": APPLE_ACCOUNT_2FA,
+            "means": f"{seats} addresses on one domain: each is an apple id and an inbox, which is the point of "
+                     "reusing the email lane rather than minting icloud addresses"}
 
 
 def explain(rows=None):

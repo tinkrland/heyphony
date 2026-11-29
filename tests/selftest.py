@@ -413,5 +413,77 @@ class TestTheClientWasReadOffTheRoutes(unittest.TestCase):
         self.assertTrue(self.bb.SOURCE["auth"].endswith("authMiddleware.ts"))
 
 
+class TestTheAddressIsAnInboxYouAlreadyRun(unittest.TestCase):
+    """the email lane mints mailboxes, and an apple id can be created with one, so identity and inbox are one."""
+
+    def setUp(self):
+        import testapple
+        self.ta = testapple
+
+    def test_one_address_per_seat_and_each_one_is_also_the_apple_id(self):
+        said = self.ta.address_plan("carlyemail", 4, domain="agents.acme.dev")
+        self.assertTrue(said["ok"])
+        self.assertEqual([row["address"] for row in said["seats"]],
+                         ["im01@agents.acme.dev", "im02@agents.acme.dev", "im03@agents.acme.dev",
+                          "im04@agents.acme.dev"])
+        for row in said["seats"]:
+            self.assertEqual(row["apple_id"], row["address"])
+
+    def test_no_two_seats_share_a_mailbox(self):
+        seats = self.ta.address_plan("agentmail", 12)["seats"]
+        self.assertEqual(len({row["address"] for row in seats}), 12)
+
+    def test_every_source_names_where_it_was_read(self):
+        for name, row in self.ta.ADDRESS_SOURCES.items():
+            self.assertIn("source", row, name)
+            self.assertIn("verified", row, name)
+        self.assertIn("email_lane.py", self.ta.ADDRESS_SOURCES["carlyemail"]["source"])
+        self.assertIn("email_lane.py", self.ta.ADDRESS_SOURCES["agentmail"]["source"])
+
+    def test_the_icloud_row_is_the_one_nobody_has_done(self):
+        self.assertFalse(self.ta.ADDRESS_SOURCES["icloud"]["verified"])
+        self.assertTrue(self.ta.ADDRESS_SOURCES["carlyemail"]["verified"])
+
+    def test_a_custom_domain_inbox_needs_a_domain(self):
+        self.assertFalse(self.ta.address_plan("carlyemail", 2, domain="agents")["ok"])
+        self.assertTrue(self.ta.address_plan("carlyemail", 2, domain="agents.example")["ok"])
+
+    def test_an_unknown_source_is_refused_with_the_list(self):
+        said = self.ta.address_plan("gmail", 2)
+        self.assertFalse(said["ok"])
+        self.assertIn("carlyemail", said["sources"])
+
+    def test_two_factor_is_named_as_account_security_not_identity(self):
+        fact = self.ta.APPLE_ACCOUNT_2FA
+        self.assertIn("trusted phone number", fact["what"])
+        self.assertIn("not the imessage identity", fact["not_the_identity"])
+        self.assertIn("may still need one number once", fact["means"])
+
+    def test_the_lane_points_at_the_address_source(self):
+        lane = self.ta.lane("byo-apple-id")
+        self.assertIn("email lane", lane["address_source"])
+        self.assertIn("icloud", lane["address_source"])
+
+    def test_the_refusals_cover_the_two_ways_this_goes_wrong(self):
+        self.assertIn("one-address-two-identities", self.ta.REFUSED)
+        self.assertIn("a-number-for-the-identity", self.ta.REFUSED)
+        self.assertIn("an-icloud-address-only", self.ta.REFUSED)
+
+    def test_the_command_prints_the_mailboxes(self):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = testapple_cli.main(["addresses", "--accounts", "3", "--domain", "a.example"])
+        said = json.loads(buffer.getvalue())
+        self.assertEqual(code, 0)
+        self.assertEqual(len(said["seats"]), 3)
+        self.assertEqual(said["two_factor"]["what"][:11], "apple id cr")
+
+    def test_the_page_names_the_shared_address_and_the_wrinkle(self):
+        page = pathlib.Path("readme.md").read_text()
+        self.assertIn("the address can come from the email lane", page)
+        self.assertIn("carlyemail", page)
+        self.assertIn("apple's account security", page)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

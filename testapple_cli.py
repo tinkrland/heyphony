@@ -43,6 +43,13 @@ def cmd_plan(args):
     return 0 if said.get("ok") else 2
 
 
+def cmd_addresses(args):
+    """one mailbox per identity, from the email lane the agent already reads."""
+    said = testapple.address_plan(args.provider, args.accounts, domain=args.domain)
+    _out(said)
+    return 0 if said.get("ok") else 2
+
+
 def cmd_refused(args):
     _out({"refused": testapple.REFUSED,
           "means": "each one is a thing this branch will not claim, and the reason is the sentence"})
@@ -68,6 +75,11 @@ def main(argv=None):
     pl.add_argument("--accounts", required=True, type=int)
     pl.add_argument("--bridge", default="bluebubbles")
     pl.set_defaults(func=cmd_plan)
+    ad = sub.add_parser("addresses", help="the mailboxes that double as apple ids")
+    ad.add_argument("--provider", default="carlyemail")
+    ad.add_argument("--accounts", type=int, required=True)
+    ad.add_argument("--domain", default="agents.example")
+    ad.set_defaults(func=cmd_addresses)
     sub.add_parser("refused", help="what this branch will not claim").set_defaults(func=cmd_refused)
     args = parser.parse_args(argv)
     if not getattr(args, "func", None):

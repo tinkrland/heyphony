@@ -77,6 +77,23 @@ message landing on a real phone proves that.
 the row stays `verified: false` and the prose now says why: nobody has cloned it, and its relay puts another
 account in the path between the mac and the phone. it is on the list, not in the plan.
 
+### the address can come from the email lane
+
+the omni branch already runs mailboxes: carlyemail gives three inboxes and a thousand emails a month on a custom
+domain for free, agentmail gives addresses on its own domain unless you pay. an apple id can be created with any
+address, so the same inbox can be the apple id and the mailbox the agent already reads, which makes one identity
+answer two rails instead of two identities drifting apart.
+
+`addresses --accounts 12 --domain agents.example` emits `im01@` through `im12@`, one per seat, each
+doubling as the apple id. two seats on one mailbox is refused, because an apple id is unique and two identities on one
+address are one identity with two stories.
+
+one honest wrinkle, and it is not about iMessage: creating an apple id and signing in normally asks for
+two-factor, which means a trusted phone number or a trusted device. that number is apple's account security,
+not the identity, which stays an address. the cheap version is one number enrolled once at creation; the
+thorough version is a trusted device on the rented mac, and either way the lane needs no esim and no number as
+an identity.
+
 ## the four ramps
 
 prices are what each vendor asks for its smallest dedicated apple silicon box, in the currency it quotes,
