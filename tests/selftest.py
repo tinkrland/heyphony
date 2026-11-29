@@ -6246,6 +6246,138 @@ class TestThePictureIsKeptWhileItStillExists(unittest.TestCase):
         self.assertIsNone(said["media"])
 
 
+class TestAVoiceNoteIsReadAtArrival(unittest.TestCase):
+    """a voice note is the one attachment the ear reads by itself, and the words land with the message."""
+
+    def setUp(self):
+        from src.manage import transcript
+        self.tr = transcript
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.store = self.tmp / "transcripts.jsonl"
+        self.audio = self.tmp / "note.amr"
+        self.audio.write_bytes(b"#!AMR\n fake")
+        self.env = {"HEYPHONY_EAR": "command",
+                    "HEYPHONY_EAR_CMD": "python3 -c \"print('the gate code is 4411')\""}
+
+    def kept(self, content_type="audio/amr", name="note.amr"):
+        return [{"path": str(self.tmp / name), "content_type": content_type, "sha256": "ab" * 32}]
+
+    def test_a_voice_note_is_read_and_stored_against_the_message(self):
+        out = self.tr.from_media({"id": "m-9"}, self.kept(), path=self.store, env=self.env)
+        self.assertEqual(len(out["rows"]), 1)
+        row = out["rows"][0]
+        self.assertEqual(row["status"], "read")
+        self.assertEqual(row["call"], "sms:m-9", "there was no call, so the key says which rail it came from")
+        self.assertEqual(row["source"], "message")
+        self.assertIn("4411", row["text"])
+        self.assertEqual(row["audio"], str(self.tmp / "note.amr"), "the audio stays where the keeper put it")
+
+    def test_a_picture_is_not_handed_to_the_ear(self):
+        out = self.tr.from_media({"id": "m-1"}, self.kept("image/jpeg", "shot.jpg"), path=self.store, env=self.env)
+        self.assertEqual(out["rows"], [], "an ear reads sound, and a jpeg is not sound")
+
+    def test_the_type_decides_and_the_bytes_are_never_guessed(self):
+        self.assertTrue(self.tr.is_voice("audio/amr; codecs=1"))
+        self.assertTrue(self.tr.is_voice("AUDIO/MPEG"))
+        self.assertFalse(self.tr.is_voice("application/octet-stream"))
+        self.assertFalse(self.tr.is_voice(None))
+
+    def test_no_ear_means_a_named_skip_and_not_a_silent_nothing(self):
+        out = self.tr.from_media({"id": "m-2"}, self.kept(), path=self.store, env={})
+        self.assertEqual(out["rows"], [])
+        self.assertEqual(len(out["skipped"]), 1)
+        self.assertIn("no ear is set", out["skipped"][0]["why"])
+
+    def test_an_ear_that_does_not_answer_leaves_a_pending_row(self):
+        env = {"HEYPHONY_EAR": "command", "HEYPHONY_EAR_CMD": "python3 -c \"import sys; sys.exit(3)\""}
+        out = self.tr.from_media({"id": "m-3"}, self.kept(), path=self.store, env=env)
+        self.assertEqual(out["rows"][0]["status"], "pending")
+        self.assertEqual(out["rows"][0]["status"], "pending")
+        self.assertIn("catch-up retries", out["rows"][0]["means"])
+
+    def test_catch_up_reads_the_pending_row_later(self):
+        env = {"HEYPHONY_EAR": "command", "HEYPHONY_EAR_CMD": "python3 -c \"import sys; sys.exit(3)\""}
+        self.tr.from_media({"id": "m-4"}, self.kept(), path=self.store, env=env)
+        said = self.tr.catch_up(path=self.store, env=self.env)
+        self.assertEqual(said["retried"], 1)
+        self.assertEqual(said["read"], 1)
+        rows = self.tr.read(self.store)
+        self.assertEqual(rows[0]["status"], "read")
+        self.assertIn("4411", rows[0]["text"])
+        self.assertNotIn("why", rows[0], "an answered row stops carrying the reason it was not")
+
+    def test_catch_up_with_no_ear_touches_nothing(self):
+        env = {"HEYPHONY_EAR": "command", "HEYPHONY_EAR_CMD": "python3 -c \"import sys; sys.exit(3)\""}
+        self.tr.from_media({"id": "m-5"}, self.kept(), path=self.store, env=env)
+        said = self.tr.catch_up(path=self.store, env={})
+        self.assertEqual(said["retried"], 0)
+        self.assertIn("no ear", said["why"])
+
+    def test_the_message_key_survives_a_second_note(self):
+        two = self.kept() + [{"path": str(self.tmp / "second.amr"), "content_type": "audio/amr",
+                              "sha256": "cd" * 32}]
+        (self.tmp / "second.amr").write_bytes(b"#!AMR\n two")
+        out = self.tr.from_media({"id": "m-6"}, two, path=self.store, env=self.env)
+        self.assertEqual(len(out["rows"]), 2, "one message can carry two notes and both are read")
+
+    def test_the_catcher_reads_the_note_it_kept(self):
+        from src.manage import allow, catcher, inbox, media
+        import threading
+        import urllib.request
+        from http.server import HTTPServer
+
+        class Reply:
+            def __init__(self):
+                self.status = 200
+                self.headers = {"Content-Type": "audio/amr"}
+                self.buffer = io.BytesIO(b"#!AMR\n voice")
+
+            def read(self, size=-1):
+                return self.buffer.read(size)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *said):
+                return False
+
+        saved = {k: os.environ.get(k) for k in ("HEYPHONY_MEDIA", "HEYPHONY_TRANSCRIPTS",
+                                                "HEYPHONY_EAR", "HEYPHONY_EAR_CMD")}
+        os.environ.update({"HEYPHONY_MEDIA": "keep", "HEYPHONY_TRANSCRIPTS": str(self.store),
+                           "HEYPHONY_EAR": "command",
+                           "HEYPHONY_EAR_CMD": "python3 -c \"print('parcel at the door')\""})
+        media.OPENER = lambda request, timeout=None: Reply()
+        try:
+            pol = allow.default_policy() | {"mode": "open"}
+            store = self.tmp / "inbox.jsonl"
+            server = HTTPServer(("127.0.0.1", 0), catcher.make_handler(None, str(store), pol, None))
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{server.server_port}/",
+                    data=json.dumps({"from": "+447700900123", "to": "+15550001111", "body": "",
+                                     "id": "m-7",
+                                     "media_url": "https://carrier.example/note.amr"}).encode(),
+                    headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=20) as reply:
+                    said = json.loads(reply.read())
+            finally:
+                server.shutdown()
+        finally:
+            media.OPENER = None
+            for key, was in saved.items():
+                if was is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = was
+        self.assertTrue(said["stored"])
+        self.assertEqual(said["voice"]["read"], 1, "the note the keeper took was read in the same breath")
+        rows = self.tr.read(self.store)
+        self.assertIn("parcel", rows[0]["text"])
+        self.assertEqual(len(inbox.read(str(store))), 1, "and the text is stored exactly once")
+
+
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
     result = unittest.TextTestRunner(verbosity=0).run(suite)

@@ -69,6 +69,8 @@ EARS = {
 }
 
 REFUSED = {
+    "no-ear": "no ear is set, so the audio was kept and nothing read it: set HEYPHONY_EAR=whisper, "
+              "openai or command, or run `heyphony transcript ears`",
     "a-silent-recording": "store words from a call nobody was told about: consent is checked first",
     "the-audio-itself": "copy the audio into the store: a path and a hash are kept, the file stays put",
     "a-guess-at-the-words": "fill a transcript from the audio rail's own hints: a transcript comes from "
@@ -95,6 +97,13 @@ def retention_days(env=None):
 
 def ears():
     return {name: dict(row) for name, row in EARS.items()}
+
+
+def ear_name(env=None):
+    """which ear this host was told to use, defaulting to the local one that needs no key."""
+    env = env if env is not None else os.environ
+    name = (env.get("HEYPHONY_EAR") or "whisper").strip().lower()
+    return name if name in EARS else "whisper"
 
 
 def ready(ear, env=None):
@@ -277,6 +286,88 @@ def post_audio(url, key, model, audio, timeout=120):
     if not str(text or "").strip():
         return False, "the endpoint answered without a transcript field"
     return True, text
+
+
+AUDIO_TYPES = ("audio/amr", "audio/mpeg", "audio/mp3", "audio/mp4", "audio/ogg", "audio/wav",
+               "audio/x-wav", "audio/webm", "audio/aac", "audio/3gpp")
+
+
+def is_voice(content_type):
+    """a voice note is an attachment with a sound in it, and nothing here guesses at the bytes."""
+    return str(content_type or "").split(";")[0].strip().lower() in AUDIO_TYPES
+
+
+def from_media(entry, kept, ear=None, path=None, env=None, run=None, now=None):
+    """a voice note that was kept at arrival, read once and stored beside the texts around it.
+
+    the row is keyed by the message, not by a call, because there was no call: `call` reads `sms:<id>` and
+    `source` says which rail it came from. the audio stays where the media keeper put it; this keeps words.
+    """
+    env = env if env is not None else os.environ
+    if ear is None:
+        # ready() answers with what is MISSING, so an empty list is the ready one
+        name = ear_name(env)
+        ear = name if not ready(name, env) else None
+    rows, skipped = [], []
+    for item in kept or []:
+        if not item.get("path") or not is_voice(item.get("content_type")):
+            continue
+        ident = "sms:" + str(entry.get("id") or "unknown")
+        if ear is None:
+            skipped.append({"path": item["path"], "why": REFUSED["no-ear"]})
+            continue
+        ok, said = transcribe(item["path"], ear, env, run)
+        row = {"call": ident, "source": "message", "message": entry.get("id"),
+               "at": int(now or time.time()), "ear": ear,
+               "model": said.get("model") if ok else (EARS.get(ear) or {}).get("model"),
+               "audio": item["path"], "audio_hash": item.get("sha256"),
+               "text": said.get("text") if ok else None, "segments": [],
+               "status": "read" if ok else "pending"}
+        if ok:
+            row["means"] = "the words of a voice note, from the ear named here"
+        else:
+            row["why"] = said
+            row["means"] = "a voice note was kept and the ear did not answer yet; catch-up retries it"
+        rows.append(row)
+        append(row, path)
+    return {"rows": rows, "skipped": skipped, "ear": ear,
+            "means": (f"{len(rows)} voice note(s) read by {ear}" if rows else
+                      "no voice note among the kept files, or no ear to read one")}
+
+
+def catch_up(path=None, env=None, run=None):
+    """every voice note whose ear did not answer, tried again. a pending row is a debt, not a loss."""
+    env = env if env is not None else os.environ
+    ear = ear_name(env)
+    if ready(ear, env):
+        return {"retried": 0, "read": 0, "why": REFUSED["no-ear"]}
+    rows = read(path)
+    retried = read_ok = 0
+    for row in rows:
+        if row.get("status") != "pending" or not row.get("audio"):
+            continue
+        retried += 1
+        ok, said = transcribe(row["audio"], ear, env, run)
+        if ok:
+            row.update({"status": "read", "text": said.get("text"), "ear": ear,
+                        "model": said.get("model")})
+            row.pop("why", None)
+            read_ok += 1
+    if retried:
+        rewrite(rows, path)
+    return {"retried": retried, "read": read_ok, "ear": ear}
+
+
+def rewrite(rows, path=None):
+    """the one place rows are rewritten in place, because catch-up answers a row rather than adding one."""
+    target = Path(str(path)) if path else store_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("".join(json.dumps(row, sort_keys=True) + "\n" for row in rows))
+    try:
+        target.chmod(0o600)
+    except OSError:
+        pass
+    return target
 
 
 def explain(rows=None):

@@ -68,19 +68,32 @@ def make_handler(token=None, path=None, policy=None, refused=None, on_store=None
                 self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(body)
                 return
             stored, reason = inbox.append(entry, path)
-            kept = None
+            kept, voice = None, None
             if stored and entry.get("media") and media.keep_on():
                 # after the row is written, so a dead carrier url can never cost the text itself
                 try:
                     kept = media.keep(entry, inbox_path=path)
-                except Exception as said:  # noqa: BLE001 - a picture is never worth a lost message
-                    kept = {"kept": [], "failed": [], "why": f"keeping failed: {said}"}
+                except Exception as why:  # noqa: BLE001 - a picture is never worth a lost message
+                    kept = {"kept": [], "failed": [], "why": f"keeping failed: {why}"}
+            if stored and kept and kept.get("kept"):
+                # a voice note is read once, here, so the words land with the message and not a day later
+                try:
+                    from src.manage import transcript as _transcript
+                    voice = _transcript.from_media(entry, kept.get("kept"))
+                except Exception as why:  # an ear is somebody else's program; a text never dies for it
+                    voice = {"rows": [], "why": f"{type(why).__name__}: {why}"}
             if on_store:
                 on_store(entry, stored, reason)
             body = json.dumps({"stored": stored, "reason": reason,
                                "media": None if kept is None else {
                                    "kept": len(kept.get("kept") or []),
-                                   "failed": len(kept.get("failed") or [])}}).encode()
+                                   "failed": len(kept.get("failed") or [])},
+                               "voice": None if voice is None else {
+                                   "read": len([r for r in (voice.get("rows") or [])
+                                                if r.get("status") == "read"]),
+                                   "pending": len([r for r in (voice.get("rows") or [])
+                                                   if r.get("status") == "pending"]),
+                                   "why": voice.get("why")}}).encode()
             self.send_response(200 if stored or reason == "duplicate" else 500)
             self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(body)
 

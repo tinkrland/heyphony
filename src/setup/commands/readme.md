@@ -20,7 +20,7 @@ one table, because the most common confusion in this package was not knowing whi
 | `heyphony serve --port 8099` | manage | runs the catcher that receives texts and carrier email | it is a server, one at a time |
 | `heyphony app` | manage | the launcher on 127.0.0.1:8790; `--json` prints the tabs, counts and people and exits without serving | same |
 | `heyphony recording [on|off|dir|max|check]` | manage | the audio of a call: off by default, where the files land when it is on, and the one capture it shares with the ear | yes |
-| `heyphony transcript [list|show|add|prune|ears]` | manage | the words of a call: an ear turns audio into text, consent is checked first, and the row is stored beside the messages | yes |
+| `heyphony transcript [list|show|add|prune|ears|catch-up]` | manage | the words of a call: an ear turns audio into text, consent is checked first, and the row is stored beside the messages | yes |
 | `heyphony allow` | manage | who the agent will hear from: shows the policy and what it means, and `allow mode local`, `allow allow +44...`, `allow block-country poland` or `allow check +46...` edit or test it | yes, every edit prints what it changed |
 | `heyphony inbox --since 7` | manage | the raw rows, machine shaped, for a script rather than a person | yes |
 | `heyphony calls --missed` | manage | the call log out of the client's own sqlite, filtered if you ask | yes |

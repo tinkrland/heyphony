@@ -640,6 +640,9 @@ def cmd_transcript(args):
         _out({"call": args.call, "rows": rows, "count": len(rows),
               "means": transcript.explain(rows) if rows else "no transcript is stored for that call"})
         return 0 if rows else 1
+    if action == "catch-up":
+        _out(transcript.catch_up())
+        return 0
     if action == "prune":
         _out({**transcript.prune(days=args.days),
               "means": "rows past retention are gone. copies elsewhere are not this store's to remove"})
