@@ -15,7 +15,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from src.manage import inbox
+from src.manage import inbox, media
 from src.linphone import sip
 
 PREVIEW = 64
@@ -91,6 +91,8 @@ def _rows(home=None, path=None):
             # conversation the carrier carries, the other is a handle this view invented
             "carrier_thread": entry.get("thread"),
             "media": entry.get("media") or [],
+            # read at the moment somebody asks: the sidecar is the record, and the row stays as it arrived
+            "media_kept": media.kept_for(entry.get("id")),
             "raw": entry.get("raw"),
         })
     for entry in sip.messages(home=home, limit=200):

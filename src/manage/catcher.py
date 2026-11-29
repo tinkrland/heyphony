@@ -9,7 +9,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from src.manage import allow, inbox
+from src.manage import allow, media, inbox
 from src.setup import routes
 
 
@@ -68,9 +68,19 @@ def make_handler(token=None, path=None, policy=None, refused=None, on_store=None
                 self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(body)
                 return
             stored, reason = inbox.append(entry, path)
+            kept = None
+            if stored and entry.get("media") and media.keep_on():
+                # after the row is written, so a dead carrier url can never cost the text itself
+                try:
+                    kept = media.keep(entry, inbox_path=path)
+                except Exception as said:  # noqa: BLE001 - a picture is never worth a lost message
+                    kept = {"kept": [], "failed": [], "why": f"keeping failed: {said}"}
             if on_store:
                 on_store(entry, stored, reason)
-            body = json.dumps({"stored": stored, "reason": reason}).encode()
+            body = json.dumps({"stored": stored, "reason": reason,
+                               "media": None if kept is None else {
+                                   "kept": len(kept.get("kept") or []),
+                                   "failed": len(kept.get("failed") or [])}}).encode()
             self.send_response(200 if stored or reason == "duplicate" else 500)
             self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(body)
 
