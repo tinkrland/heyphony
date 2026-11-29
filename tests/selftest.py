@@ -271,5 +271,113 @@ class TestThePageSaysTheSame(unittest.TestCase):
         self.assertIn("verified: false", self.page().lower())
 
 
+class TestTheClientWasReadOffTheRoutes(unittest.TestCase):
+    """bluebubbles was named as the bridge before anybody opened it, so these pin what the repo actually says."""
+
+    def setUp(self):
+        import bluebubbles
+        self.bb = bluebubbles
+
+    def fake(self, status=200, body='{"status":200,"message":"Message sent!","data":{"guid":"iMessage;-;abc"}}'):
+        seen = {}
+
+        class Reply:
+            def __init__(self):
+                self.status = status
+                self.body = body.encode()
+
+            def read(self):
+                return self.body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *said):
+                return False
+
+        def opener(request, timeout=None):
+            seen["url"] = request.full_url
+            seen["method"] = request.get_method()
+            seen["body"] = json.loads(request.data.decode()) if request.data else None
+            return Reply()
+
+        return opener, seen
+
+    def test_the_password_goes_in_the_query_because_the_middleware_reads_it_there(self):
+        self.assertEqual(self.bb.AUTH_PARAM, "password")
+        self.assertEqual(self.bb.AUTH_PARAMS, ("guid", "password", "token"))
+        self.assertIn("password=pw", self.bb.url("http://mac:1234", "/message/text", "pw"))
+
+    def test_the_routes_are_the_ones_the_repo_declares(self):
+        self.assertEqual(self.bb.API_ROOT, "/api/v1")
+        self.assertEqual(self.bb.SEND_PATH, "/message/text")
+        self.assertEqual(self.bb.PING_PATH, "/ping")
+        self.assertEqual(self.bb.QUERY_PATH, "/message/query")
+        self.assertEqual(self.bb.NEW_CHAT_PATH, "/chat/new")
+
+    def test_a_send_carries_a_temp_guid_because_apple_script_demands_one(self):
+        opener, seen = self.fake()
+        said = self.bb.send_text("http://mac:1234", "pw", "iMessage;-;+15551234567", "hi", opener=opener)
+        self.assertTrue(said["sent"])
+        self.assertTrue(seen["body"]["tempGuid"], "apple-script refuses a body with no tempGuid")
+        self.assertEqual(seen["body"]["method"], "apple-script")
+        self.assertEqual(seen["method"], "POST")
+        self.assertIn("/api/v1/message/text?password=pw", seen["url"])
+
+    def test_an_effect_switches_the_method_to_the_private_api_without_being_asked(self):
+        opener, seen = self.fake()
+        said = self.bb.send_text("http://mac:1234", "pw", "iMessage;-;+15551234567", "hi",
+                                 effectId="com.apple.MobileSMS.expressivesend.impact", opener=opener)
+        self.assertEqual(seen["body"]["method"], "private-api")
+        self.assertEqual(said["method"], "private-api")
+
+    def test_a_200_with_an_error_inside_is_not_a_sent_message(self):
+        opener, _ = self.fake(body='{"status":200,"message":"Message Send Error","data":{"guid":"x","error":22}}')
+        said = self.bb.send_text("http://mac:1234", "pw", "iMessage;-;+1", "hi", opener=opener)
+        self.assertFalse(said["sent"])
+        self.assertIn("inside a 200", said["why"])
+
+    def test_a_missing_password_is_named_as_the_query_not_a_header(self):
+        opener, _ = self.fake(status=401, body='{"status":401,"message":"Missing server password!"}')
+        said = self.bb.ping("http://mac:1234", None, opener=opener)
+        self.assertFalse(said["awake"])
+        self.assertIn("query", said["why"])
+
+    def test_a_throttled_address_is_not_retried(self):
+        opener, _ = self.fake(status=429, body='{"status":429,"message":"Too many attempts"}')
+        said = self.bb.ping("http://mac:1234", "pw", opener=opener)
+        self.assertFalse(said["awake"])
+        self.assertIn("longer", said["why"])
+
+    def test_no_verb_ever_reports_delivered(self):
+        opener, _ = self.fake()
+        said = self.bb.send_text("http://mac:1234", "pw", "iMessage;-;+1", "hi", opener=opener)
+        self.assertNotIn("delivered", json.dumps(said).replace("nothing here reports delivered", ""))
+
+    def test_a_seat_is_a_server_and_a_fleet_is_a_loop(self):
+        plan = testapple.plan("scaleway", 12)
+        said = self.bb.fleet(plan["accounts"])
+        self.assertEqual(said["count"], 12)
+        self.assertEqual([row["port"] for row in said["seats"]], [seat["port"] for seat in plan["accounts"]])
+        self.assertEqual(len({row["password"] for row in said["seats"]}), 12)
+
+    def test_a_dead_seat_is_reported_as_asleep_not_as_sent(self):
+        opener, _ = self.fake(status=401, body='{"status":401,"message":"no"}')
+        plan = testapple.plan("scaleway", 3)
+        said = self.bb.plan_check(plan["accounts"], opener=opener)
+        self.assertEqual(len(said["asleep"]), 3)
+        self.assertEqual(said["awake"], [])
+
+    def test_the_refusals_name_the_claims_this_branch_will_not_make(self):
+        for key in ("delivered", "one-server-for-the-fleet", "a-header-password",
+                    "apple-script-without-a-temp-guid", "assume-the-private-api", "retry-through-a-throttle"):
+            self.assertIn(key, self.bb.REFUSED)
+
+    def test_the_source_is_a_commit_and_three_files_not_a_search_result(self):
+        self.assertEqual(self.bb.SOURCE["commit"], "76d2b2e")
+        self.assertTrue(self.bb.SOURCE["routes"].endswith("httpRoutes.ts"))
+        self.assertTrue(self.bb.SOURCE["auth"].endswith("authMiddleware.ts"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

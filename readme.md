@@ -45,11 +45,24 @@ number until somebody has watched them all stay awake through an update.
 both are open source and both need a mac that stays awake, which is the real price of not owning a number: the
 phone is replaced by an operating system you rent and have to keep patched.
 
-- **BlueBubbles** is the one that can be adapted, because the server is a mac app with an http api in front of
-  the messages database, so a fleet is a loop over ports rather than a loop over phones. it wants full disk
-  access for the server and accessibility for its helper, per account.
-- **AirMessage** is the older one and its relay puts another account in the path, which is one more thing to be
-  locked out of.
+### bluebubbles, opened rather than cited
+
+the first version of this page called it "open source adaptable" and moved on, which is a claim wearing a
+citation's clothes. so the server was cloned and read: BlueBubblesApp/bluebubbles-server at `76d2b2e`, with
+`httpRoutes.ts` holding the route table, `routers/messageRouter.ts` holding sendText, and `authMiddleware.ts`
+deciding the password. `bluebubbles.py` is that reading turned into a client, and the four things it settled are
+the four things a guess would have got wrong: the password is a query parameter and never a header,
+apple-script refuses a body with no `tempGuid`, an effect or a subject silently switches the send to the private
+api, and a failed send arrives as a `200` with `data.error` set.
+
+what the client refuses to say: a send is `sent`, because the mac's word is not a carrier receipt. `delivered`
+does not appear in it, and `plan_check` reports a seat as awake or asleep, never as signed in, because only a
+message landing on a real phone proves that.
+
+### airmessage, still cited rather than read
+
+the row stays `verified: false` and the prose now says why: nobody has cloned it, and its relay puts another
+account in the path between the mac and the phone. it is on the list, not in the plan.
 
 ## the four ramps
 

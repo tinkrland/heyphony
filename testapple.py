@@ -64,8 +64,9 @@ BRIDGES = {
         "needs_phone_number": False,
         "per_identity": "one server process per apple id, its own port and its own password",
         "docs": "https://bluebubbles.app/",
-        "why": "the one that can be adapted: the server is a mac app with an http api in front of the messages "
-               "database, so a fleet is a loop over ports rather than a loop over phones",
+        "why": "read at 76d2b2e rather than cited: an http api in front of the messages database, so a fleet is a "
+               "loop over ports. bluebubbles.py speaks it, and the password is a query parameter, not a header",
+        "read": "bluebubbles.py",
         "verified": False,
     },
     "airmessage": {
