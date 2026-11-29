@@ -20,8 +20,9 @@ this repo is one package and several lines of work beside it. `main` is the numb
 | `allow` | the inbound policy: a list, a home country, or chosen countries, closed by default | yes |
 | `callheavy` | our own outbound calls arranged around a task, driving baresip over its control socket (ported into `mcp` at `src/callheavy/`, so the branch is copy history rather than an unmerged lane) | no |
 | `mobile` | the phone as a device, the host bridge that answers for it, and the ring rail | no |
+| `receipts` | whether an outbound text arrived: which vendors document a delivery receipt, what they name, and that nothing reads one yet | no |
 | `callback` | a call the number owes somebody at an hour, due and overdue, placed through the rail that already dials | no |
-| `transcript` | the words of a call: an ear borrowed rather than shipped, consent checked before anything is stored, one jsonl row per call beside the messages, and retention that reports | no |
+| `transcript` | the words of a call or a voice note: an ear borrowed rather than shipped, consent checked before a call is stored, one jsonl row beside the messages, retention that reports, and `catch-up` for what an ear missed | no |
 | `barring` | what the number refuses and when it stays quiet: barring by class, number and kind of line, dnd, call waiting, and the regulator's line-type table ported from `thephonetell` | no |
 | `brain` | pointing your own agent at these rails: claude code, codex, a compatible endpoint or a command of your own, drafting unless the gate is open | no |
 | `omni` | the rest of the carriers, as nine lanes beside the number: one catcher, one gate each, every lane built and none yet verified by a real message | no |
