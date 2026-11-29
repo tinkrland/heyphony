@@ -439,6 +439,17 @@ def cmd_live(args):
     return 0 if (placed is None or placed["ok"]) else 1
 
 
+def cmd_receipts(args):
+    """whether a text was delivered, and what the vendor is willing to say about it."""
+    from src.manage import receipts
+    if args.provider:
+        said = receipts.receipts_for(args.provider)
+        _out(said)
+        return 0 if said.get("ok") else 2
+    _out(receipts.receipts_view())
+    return 0
+
+
 def cmd_media(args):
     """the picture behind an mms: kept when it lands, fetchable by hand, and never read here."""
     from src.manage import media, inbox
@@ -743,6 +754,9 @@ def build_parser():
     lv.add_argument("--notes", help="anything the task should carry")
     lv.add_argument("--language", help="the language to hold the call in")
     lv.set_defaults(func=cmd_live)
+    rcp = sub.add_parser("receipts", help="was it delivered, or did a carrier drop it in silence")
+    rcp.add_argument("--provider", default=None, help="one vendor, or nothing for the whole table")
+    rcp.set_defaults(func=cmd_receipts)
     md = sub.add_parser("media", help="the picture an mms carried: the url is kept, this fetches it")
     md.add_argument("action", nargs="?", choices=["fetch", "keep", "check", "plan"], default="fetch")
     md.add_argument("value", nargs="?", help="on or off, for `media keep`")

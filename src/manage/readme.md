@@ -51,6 +51,20 @@ a url behind the account's login answers 401 and is written down as a 401. it do
 because fetching a jpeg is not describing it. and a kept voice note is still just a file: transcribing it is
 the transcript rail's job.
 
+## whether it arrived, which is a different question from whether it left
+
+a send path here is an HTTP POST to a vendor, so a delivery receipt is whatever that vendor chooses to forward.
+nothing in this package speaks smpp, which is the transport that carries real receipts back with it, and that
+is worth saying plainly because it decides what "delivered" can mean: accepted is the vendor taking it, sent is
+the vendor handing it to a carrier, and delivered is a carrier returning a receipt. on a us long code or a toll
+free number the last one is the rarer state, and a drop at at&t or verizon frequently produces no receipt at
+all, so the most common outcome of a silent drop is silence.
+
+`receipts.py` is the table of what each vendor documents, every row `verified: False`, and `consumed: False` is
+its honest headline: the catcher has no receipt route, so even a vendor that posts one has nowhere to post it.
+`heyphony receipts` prints the whole table, and `heyphony receipts --provider flowroute` prints one row in the
+vendor's own words.
+
 ## the inbox, and what "unread" means
 
 `inbox/` has one page per kind of thing that arrives: texts, voicemail, missed calls. storage is a jsonl file, deduplicated by the provider's own id, because a retried webhook is not a second text. read state is a sidecar file next to it, because a provider webhook never says whether anyone looked, and pretending a delivery implies reading makes the question "is this new" unanswerable.

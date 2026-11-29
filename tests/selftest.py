@@ -5922,6 +5922,82 @@ class TestThePictureIsKeptWhileItStillExists(unittest.TestCase):
         self.assertIsNone(said["media"])
 
 
+class TestWhetherItArrived(unittest.TestCase):
+    """a receipt is a claim about a phone, so the table says what each vendor documents and nothing more."""
+
+    def setUp(self):
+        from src.manage import receipts
+        self.rc = receipts
+
+    def test_every_send_path_has_a_receipt_row(self):
+        from src.manage.outgoing import send
+        self.assertEqual(set(self.rc.RECEIPTS), set(send.PATHS),
+                         "a send path with no receipt row is a vendor nobody asked about")
+
+    def test_nothing_here_speaks_smpp(self):
+        view = self.rc.receipts_view()
+        self.assertEqual(view["transport_here"], "http")
+        self.assertIn("smpp", view["means"])
+        self.assertIn("smpp", self.rc.REFUSED["smpp-is-not-a-rail-here"])
+
+    def test_no_row_claims_verified(self):
+        for name, row in self.rc.RECEIPTS.items():
+            self.assertFalse(row["verified"], f"{name} claims a verified receipt nobody has seen")
+            self.assertIn("why", row, f"{name} has no sentence saying why the row reads as it does")
+            self.assertTrue(row["docs"].startswith("https://"), f"{name} names no documentation")
+
+    def test_two_vendors_document_a_receipt_and_the_rest_do_not(self):
+        view = self.rc.receipts_view()
+        self.assertEqual(view["documented"], ["flowroute", "signalwire"])
+
+    def test_a_documented_row_names_the_doc_that_documents_it(self):
+        said = self.rc.receipts_for("flowroute")
+        self.assertEqual(said["dlr"], "webhook")
+        self.assertIn("receive-a-dlr", said["docs"])
+        self.assertIn("not read receipts yet", said["means"])
+
+    def test_the_catcher_reads_nothing_yet_and_says_so(self):
+        self.assertFalse(self.rc.CONSUMED, "consumed true would be a claim the catcher has a receipt route")
+        self.assertFalse(self.rc.receipts_view()["consumed"])
+
+    def test_a_vendor_with_no_receipt_says_none_rather_than_guessing(self):
+        for name in ("anveo", "questblue", "bulkvs", "voyced", "voxacall", "bitcall"):
+            row = self.rc.receipts_for(name)
+            self.assertEqual(row["dlr"], "not claimed")
+            self.assertEqual(row["states"], [], f"{name} invented states")
+
+    def test_a_provider_we_do_not_hold_is_refused_with_the_ones_we_do(self):
+        said = self.rc.receipts_for("twilio")
+        self.assertFalse(said["ok"])
+        self.assertIn("flowroute", said["why"])
+
+    def test_the_four_refusals_are_written_down(self):
+        for key in ("delivered-means-handed-over", "a-silent-drop-is-invisible",
+                    "smpp-is-not-a-rail-here", "a-receipt-is-not-a-read-receipt"):
+            self.assertIn(key, self.rc.REFUSED)
+            self.assertGreater(len(self.rc.REFUSED[key]), 60, f"{key} is a label, not a sentence")
+
+    def test_the_command_prints_the_table_and_one_row(self):
+        from src.runner import cli as telephony_cli
+        ui_main = telephony_cli.main
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            self.assertEqual(ui_main(["receipts"]), 0)
+        whole = json.loads(buffer.getvalue())
+        self.assertEqual(whole["consumed"], False)
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            self.assertEqual(ui_main(["receipts", "--provider", "signalwire"]), 0)
+        one = json.loads(buffer.getvalue())
+        self.assertEqual(one["provider"], "signalwire")
+        self.assertEqual(one["dlr"], "status callback")
+
+    def test_the_page_says_accepted_is_not_delivered(self):
+        page = (ROOT / "src/manage/readme.md").read_text()
+        self.assertIn("accepted is the vendor taking it", page)
+        self.assertIn("nothing in this package speaks smpp", page)
+
+
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
     result = unittest.TextTestRunner(verbosity=0).run(suite)
