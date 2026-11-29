@@ -5956,9 +5956,12 @@ class TestWhetherItArrived(unittest.TestCase):
         self.assertIn("receive-a-dlr", said["docs"])
         self.assertIn("not read receipts yet", said["means"])
 
-    def test_the_catcher_reads_nothing_yet_and_says_so(self):
-        self.assertFalse(self.rc.CONSUMED, "consumed true would be a claim the catcher has a receipt route")
-        self.assertFalse(self.rc.receipts_view()["consumed"])
+    def test_the_catcher_reads_a_receipt_now_and_the_table_says_so(self):
+        self.assertTrue(self.rc.CONSUMED, "the catcher has a receipt route, so consumed is no longer a claim")
+        self.assertTrue(self.rc.receipts_view()["consumed"])
+        import inspect
+        from src.manage import catcher
+        self.assertIn("_receipt", inspect.getsource(catcher), "consumed true without a route would be a lie")
 
     def test_a_vendor_with_no_receipt_says_none_rather_than_guessing(self):
         for name in ("anveo", "questblue", "bulkvs", "voyced", "voxacall", "bitcall"):
@@ -5984,7 +5987,8 @@ class TestWhetherItArrived(unittest.TestCase):
         with contextlib.redirect_stdout(buffer):
             self.assertEqual(ui_main(["receipts"]), 0)
         whole = json.loads(buffer.getvalue())
-        self.assertEqual(whole["consumed"], False)
+        self.assertEqual(whole["consumed"], True)
+        self.assertIn("arrived", whole, "the command shows what came in, not only what could")
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer):
             self.assertEqual(ui_main(["receipts", "--provider", "signalwire"]), 0)
@@ -5996,6 +6000,136 @@ class TestWhetherItArrived(unittest.TestCase):
         page = (ROOT / "src/manage/readme.md").read_text()
         self.assertIn("accepted is the vendor taking it", page)
         self.assertIn("nothing in this package speaks smpp", page)
+
+
+class TestTheReceiptThatNeverComes(unittest.TestCase):
+    """a delivery receipt is a vendor's word, and silence is the state that matters most."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.store = self.tmp / "receipts.jsonl"
+        from src.manage import receipts
+        self.rc = receipts
+
+    def test_a_flowroute_receipt_is_read_in_this_repos_words(self):
+        said = self.rc.normalize("flowroute", {"id": "fr-1", "status": "delivered"})
+        self.assertEqual(said["state"], "delivered")
+        self.assertEqual(said["provider_id"], "fr-1")
+        self.assertIn("flowroute said", said["means"])
+
+    def test_a_signalwire_callback_is_attributed_by_its_shape_not_the_alphabet(self):
+        said = self.rc.normalize_any({"MessageSid": "SM1", "MessageStatus": "undelivered", "ErrorCode": "30003"})
+        self.assertEqual(said["provider"], "signalwire")
+        self.assertEqual(said["state"], "failed")
+        self.assertEqual(said["code"], "30003")
+
+    def test_a_word_this_repo_does_not_map_is_unknown_rather_than_guessed(self):
+        said = self.rc.normalize("flowroute", {"id": "x", "status": "quantum"})
+        self.assertEqual(said["state"], "unknown")
+        self.assertIn("not a word this repo maps", said["means"])
+
+    def test_a_receipt_with_no_id_is_not_a_receipt(self):
+        self.assertIsNone(self.rc.normalize("flowroute", {"status": "delivered"}))
+        self.assertIsNone(self.rc.normalize_any({"hello": "world"}))
+
+    def test_a_vendor_with_no_receipt_path_is_refused_by_name(self):
+        self.assertIsNone(self.rc.normalize("voip.ms", {"id": "1", "status": "delivered"}))
+
+    def test_the_store_is_private_and_keeps_one_row_per_receipt(self):
+        self.rc.record(self.rc.normalize("flowroute", {"id": "fr-1", "status": "delivered"}), self.store)
+        self.rc.record(self.rc.normalize("flowroute", {"id": "fr-2", "status": "undelivered"}), self.store)
+        self.assertEqual(oct(self.store.stat().st_mode)[-3:], "600")
+        self.assertEqual(len(self.rc.load(self.store)), 2)
+
+    def test_the_latest_receipt_for_an_id_is_the_one_that_counts(self):
+        self.rc.record(self.rc.normalize("flowroute", {"id": "fr-1", "status": "accepted"}), self.store)
+        self.rc.record(self.rc.normalize("flowroute", {"id": "fr-1", "status": "delivered"}), self.store)
+        self.assertEqual(self.rc.verdict("fr-1", path=self.store)["state"], "delivered")
+
+    def test_silence_is_unknown_and_never_delivered(self):
+        said = self.rc.verdict("fr-never", path=self.store, sent_at=0)
+        self.assertEqual(said["state"], "unknown")
+        self.assertIn("unknown is not delivered", said["why"])
+        self.assertIn("dropped this text silently", said["why"])
+
+    def test_a_young_send_is_pending_rather_than_missing(self):
+        import time
+        said = self.rc.verdict("fr-young", path=self.store, now=100000, sent_at=100000 - 60)
+        self.assertEqual(said["state"], "pending")
+        self.assertIn("inside the 15 minute window", said["why"])
+
+    def test_the_module_says_it_consumes_receipts_now(self):
+        self.assertTrue(self.rc.CONSUMED)
+        self.assertIn("silence is not delivery", self.rc.explain_receipts([]))
+        self.assertIn("silence is not delivery", self.rc.explain_receipts(
+            [self.rc.normalize("flowroute", {"id": "fr-1", "status": "delivered"})]))
+
+    def test_the_catcher_takes_a_receipt_without_storing_a_message(self):
+        import json as _json
+        import threading
+        import urllib.request
+        from http.server import HTTPServer
+        from src.manage import catcher
+        inbox = self.tmp / "inbox.jsonl"
+        server = HTTPServer(("127.0.0.1", 0), catcher.make_handler(None, str(inbox), None, str(self.tmp / "no.jsonl")))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        saved = os.environ.get("HEYPHONY_RECEIPTS")
+        os.environ["HEYPHONY_RECEIPTS"] = str(self.store)
+        try:
+            url = f"http://127.0.0.1:{server.server_port}/receipt"
+
+            def post(payload):
+                req = urllib.request.Request(url, data=_json.dumps(payload).encode(),
+                                             headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=10) as reply:
+                    return reply.status, _json.loads(reply.read())
+
+            status, said = post({"id": "fr-9", "status": "delivered"})
+            self.assertEqual(status, 200)
+            self.assertTrue(said["recorded"])
+            self.assertEqual(said["state"], "delivered")
+            status, said = post({"nonsense": True})
+            self.assertTrue(status == 200 and said["recorded"] is False)
+            self.assertFalse(inbox.exists(), "a receipt is not a message and must never touch the inbox")
+            self.assertEqual(self.rc.verdict("fr-9", path=self.store)["state"], "delivered")
+        finally:
+            server.shutdown()
+            if saved is None:
+                os.environ.pop("HEYPHONY_RECEIPTS", None)
+            else:
+                os.environ["HEYPHONY_RECEIPTS"] = saved
+
+    def test_the_sent_row_carries_the_id_a_receipt_will_quote(self):
+        """the row is what a receipt is matched against, so an unparsed id is a message nobody can ask about."""
+        import json as _json
+        from src.manage import inbox
+        from src.manage.outgoing import send
+        os.environ["FLOWROUTE_API_KEY"] = "k"
+        os.environ["FLOWROUTE_API_SECRET"] = "s"
+        os.environ["HEYPHONY_SEND"] = "allowed"
+        path = self.tmp / "sent.jsonl"
+        saved = os.environ.pop("HEYPHONY_SEND")
+        os.environ["HEYPHONY_SEND"] = "allowed"
+        try:
+            answer = send.send("flowroute", "+15559990000", "+15551234567", "hi", allow=True, path=path,
+                               opener=lambda request: (200, _json.dumps({"data": {"id": "fr-abc"}})))
+            self.assertTrue(answer["sent"])
+            self.assertEqual(answer["provider_id"], "fr-abc")
+            row = inbox.read(path)[0]
+            self.assertEqual(row["provider_id"], "fr-abc")
+            self.assertEqual(row["provider"], "flowroute")
+            self.assertEqual(self.rc.verdict("fr-abc", path=self.store)["state"], "unknown",
+                             "an id with no receipt yet is unknown, not delivered")
+        finally:
+            os.environ["HEYPHONY_SEND"] = saved
+
+    def test_send_parses_the_ids_its_vendors_quote(self):
+        from src.manage.outgoing import send
+        self.assertEqual(send.provider_id("flowroute", '{"data": {"id": "fr-abc"}}'), "fr-abc")
+        self.assertEqual(send.provider_id("signalwire", '{"sid": "SM-1"}'), "SM-1")
+        self.assertIsNone(send.provider_id("flowroute", "not json"))
+        self.assertIsNone(send.provider_id("anveo", '{"id": "x"}'))
 
 
 if __name__ == "__main__":

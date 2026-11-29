@@ -33,6 +33,33 @@ flowchart TD
 
 a refusal answers `200` with `stored: false` and the reason, not a `403`: a carrier that sees an error retries, and a retry storm of refused messages is worse than the refusal. the tally lives in `refused.jsonl` with the reason, the region and a shortened number, and never the body.
 
+## whether the text arrived, and what silence means
+
+a send leaves a row saying it went. that row is not delivery, and the gap between the two is where a text goes
+missing without anybody noticing. this is the rail that closes it as far as a vendor allows, and no further.
+
+nothing here speaks smpp, so a receipt is whatever the vendor chooses to forward. `receipts` holds the table:
+flowroute documents a POST notification on Messages v2.2, signalwire documents a status callback, voip.ms
+documents its inbound callback and no outbound receipt, and the other seven claim nothing. every row stays
+`verified: false` until a real message is watched through one.
+
+the consumer is a route, not a promise. `POST /receipt` on the catcher takes a receipt, decides whose it is by
+the shape of the payload rather than by alphabetical order, and records it in `receipts.jsonl` at 0600. it
+never touches the inbox, because a receipt is not a message. matching works on the provider id the send row
+now keeps, parsed from the response the vendor returned at send time, which is the one thing that had to be
+added before any of this could work at all.
+
+`heyphony receipts --check <provider id>` answers with one of three words, and the third is the point:
+
+| answer | what it means |
+| --- | --- |
+| `delivered` | a carrier returned a receipt. the strongest thing a vendor can tell you |
+| `failed` | a receipt with a failure, and the vendor's code kept beside it |
+| `unknown` | no receipt. not delivered, not failed, unknown, because a carrier that dropped this text silently looks exactly like this |
+
+`unknown` exits 3 rather than 1: silence is not an error, it is the answer, and the command refuses to dress
+it up as success.
+
 ## the picture that arrives with a text
 
 an mms never puts pixels in a webhook. it arrives as a text plus one or more urls on the carrier's own host, and

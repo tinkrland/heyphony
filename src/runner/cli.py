@@ -446,6 +446,18 @@ def cmd_receipts(args):
         said = receipts.receipts_for(args.provider)
         _out(said)
         return 0 if said.get("ok") else 2
+    if getattr(args, "check", None):
+        said = receipts.verdict(args.check)
+        _out({**said, "provider_id": args.check})
+        # 3 rather than 1: silence is not an error, it is the answer this repo refuses to dress up
+        return 0 if said["state"] != "unknown" else 3
+    if getattr(args, "days", None) is not None or receipts.CONSUMED:
+        rows = receipts.load(since_days=getattr(args, "days", None))
+        view = receipts.receipts_view()
+        view["arrived"] = rows[-20:]
+        view["means"] = receipts.explain_receipts(rows)
+        _out(view)
+        return 0
     _out(receipts.receipts_view())
     return 0
 
@@ -756,6 +768,8 @@ def build_parser():
     lv.set_defaults(func=cmd_live)
     rcp = sub.add_parser("receipts", help="was it delivered, or did a carrier drop it in silence")
     rcp.add_argument("--provider", default=None, help="one vendor, or nothing for the whole table")
+    rcp.add_argument("--check", default=None, help="the provider id a receipt quotes, to ask about one message")
+    rcp.add_argument("--days", type=int, default=None, help="only receipts this recent")
     rcp.set_defaults(func=cmd_receipts)
     md = sub.add_parser("media", help="the picture an mms carried: the url is kept, this fetches it")
     md.add_argument("action", nargs="?", choices=["fetch", "keep", "check", "plan"], default="fetch")

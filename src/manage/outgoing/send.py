@@ -315,15 +315,37 @@ def send(provider, from_number, to, text, allow=False, store=True, path=None, op
         return answer
 
     answer["response"] = body[:400]
+    answer["provider_id"] = provider_id(provider, body)
     if store:
         entry = {"id": "out-" + uuid.uuid4().hex[:16], "channel": "sms", "direction": "out",
                  "sender": from_number, "recipient": to, "body": text, "at": int(time.time()),
+                 "provider": provider, "provider_id": answer["provider_id"],
                  "raw": {"provider": provider, "status": status, "response": body[:400]}}
         stored, reason = inbox.append(entry, path)
         answer["stored"] = stored
         answer["store_reason"] = reason
     answer["next"] = "one message sent. the thread now holds both halves of the conversation"
     return answer
+
+
+ID_PATHS = {
+    # where each vendor puts the id it will quote back in a delivery receipt, read from their own docs
+    "flowroute": ("data", "id"),
+    "signalwire": ("sid",),
+    "voip.ms": ("sms",),
+}
+
+
+def provider_id(provider, body):
+    """the id a vendor will quote back later. no id means a receipt can only be matched by number and hour."""
+    try:
+        data = json.loads(body)
+    except (TypeError, ValueError):
+        return None
+    node = data
+    for part in ID_PATHS.get(provider, ()):
+        node = node.get(part) if isinstance(node, dict) else None
+    return str(node) if isinstance(node, (str, int)) and str(node).strip() else None
 
 
 def reply(provider, from_number, to, text, allow=False, path=None, opener=None):

@@ -51,6 +51,26 @@ def normalize(payload, provider=None):
 
 def make_handler(token=None, path=None, policy=None, refused=None, on_store=None):
     class Handler(BaseHTTPRequestHandler):
+        def _receipt(self, payload):
+            """a vendor's delivery receipt. nothing here rings, stores a message, or trusts the words."""
+            from src.manage import receipts
+            said = receipts.normalize_any(payload)
+            if not said:
+                body = json.dumps({"recorded": False,
+                                   "why": "not a receipt shape this repo reads: no id and status pair, and no "
+                                          "vendor it recognises"}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(body)
+                return
+            said["raw"] = payload
+            receipts.record(said)
+            body = json.dumps({"recorded": True, "state": said["state"], "provider": said["provider"],
+                               "provider_id": said["provider_id"],
+                               "means": "recorded. whether that message was delivered is a separate question, "
+                                        "and `receipts check` answers it"}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(body)
+
         def _store(self, payload, provider):
             entry = normalize(payload, provider)
             # reloaded per message: an edit to the policy takes effect on the next text, not the next restart
@@ -91,6 +111,16 @@ def make_handler(token=None, path=None, policy=None, refused=None, on_store=None
             return False
 
         def do_POST(self):
+            path = urllib.parse.urlparse(self.path).path
+            if path.rstrip("/").endswith("receipt") or path.rstrip("/").endswith("receipts"):
+                length = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(length) if length else b"{}"
+                try:
+                    payload = json.loads(raw.decode("utf-8", "replace"))
+                except ValueError:
+                    payload = {}
+                self._receipt(payload)
+                return
             if self._closed():
                 return
             length = int(self.headers.get("Content-Length") or 0)
