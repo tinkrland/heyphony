@@ -1,0 +1,95 @@
+# test-apple: an iMessage identity that is an address, on a mac somebody else racks
+
+this branch exists because one lane was abandoned and a cheaper one was not. a real iMessage identity with a
+phone number needs a sim or an esim activated inside an iphone, because the number is registered with apple
+from the handset itself. that project is over. what is left is the next best thing, and it is not nothing: an
+apple id whose only identifier is an email address still signs into messages and still sends blue.
+
+so the claim this branch tests is narrow and checkable. one rented mac mini can hold a fleet of isolated,
+email-only apple ids, one macOS user account each, bridged to http by open source software, and the effective
+cost per identity lands in single digit currency rather than the price of a phone per identity.
+
+## the two lanes, and which one this is
+
+| lane | what the identity is | state |
+| --- | --- | --- |
+| phone number | an esim in an iphone, so the number is real and apple sees a handset | abandoned, and this branch does not bring it back |
+| email only | an apple id that is only an address, signed in on a mac | this branch |
+
+the difference is not cosmetic. an email-only identity is blue and it is not a number: a recipient sees an
+address, there is no green fallback to a handset that has neither, and a number-shaped promise breaks at the
+first reply. that is why `refused` names it rather than leaving it implied.
+
+## why one mac holds more than one identity
+
+macOS user accounts are real isolation: separate logins, separate keychains, separate message databases,
+separate preferences. so the unit of an iMessage identity is a user account plus one bridge server, and the
+ceiling is memory rather than apple's count.
+
+`accounts_fit()` refuses to answer with a single number. it assumes one live session costs 350-600MB and that
+macOS keeps a quarter of the ram for itself, then reports the range and the assumption with it. on the 8GB
+machines that most of these hosts rent that is about 10 to 17 accounts, and the honest answer is the lower
+number until somebody has watched them all stay awake through an update.
+
+### the three things a fleet must not share
+
+- one apple id across two accounts, because two sessions fight over one messages database and the isolation
+  claim turns into a story
+- one bridge password across accounts, because the api in front of a message database is the whole attack
+  surface and a shared secret makes it one door
+- one user template cloned with automatic login on, because that is the step that silently gives every identity
+  the same keychain
+
+## the bridges
+
+both are open source and both need a mac that stays awake, which is the real price of not owning a number: the
+phone is replaced by an operating system you rent and have to keep patched.
+
+- **BlueBubbles** is the one that can be adapted, because the server is a mac app with an http api in front of
+  the messages database, so a fleet is a loop over ports rather than a loop over phones. it wants full disk
+  access for the server and accessibility for its helper, per account.
+- **AirMessage** is the older one and its relay puts another account in the path, which is one more thing to be
+  locked out of.
+
+## the four ramps
+
+prices are what each vendor asks for its smallest dedicated apple silicon box, in the currency it quotes,
+because converting here would invent an exchange rate nobody checked. every row is `verified: false`: the figure
+was seen in a search result, not read off the vendor's own pricing page by a person.
+
+| host | monthly | chip | where | what it is |
+| --- | --- | --- | --- | --- |
+| HostMyApple | $59.99 | intel i7, 16GB | us | the cheapest dedicated tier seen, and the oldest chip |
+| Scaleway | €75 | M1, 8GB | eu | provisioned in minutes, hourly billing if a month is too much |
+| MacStadium | $109 | M1, 8GB | us | the mature operator, more paper trail, more support |
+| MacDuty | €109 | M4, 8GB | eu | flat monthly or €7.99/day before VAT, eu racks |
+
+`heyphony`-style arithmetic, printed rather than asserted: twelve identities on Scaleway is €6.25 each before
+any bridge or apple-account risk, and ten on HostMyApple is $6.00 each. that is the number the whole branch is
+about, and it is the reason a mac is worth renting at all.
+
+## the ramp
+
+`plan --host --accounts` emits the order of operations rather than a shopping list, because the order is where
+this lane fails:
+
+```
+bin/test-apple plan --host scaleway --accounts 12
+```
+
+it rents a dedicated box rather than a virtual slice, because a shared box cannot hold separate user sessions;
+creates one macOS account per identity with automatic login off; installs the bridge once and runs one server
+per account on ports 1234 upward with a distinct password each; signs each account into its own email-only
+apple id; grants full disk access and accessibility per account; and then verifies from a real iphone, because
+a bridge that starts is not a bridge that delivers.
+
+## what this branch will not claim
+
+- that an email-only identity is a phone number
+- that a fleet of consumer accounts sending at volume survives apple's attention
+- that this replaces sms for a recipient without iMessage
+- that any price here is confirmed, because none of it has been billed yet
+
+the last one is the rung this branch is still climbing: rent one box, stand up two identities, and watch a read
+receipt come back from a phone that is not ours. until that happens, every ramp is a good argument rather than
+a proven one.

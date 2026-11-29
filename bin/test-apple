@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# the ramp, from the repo root: bin/test-apple plan --host scaleway --accounts 12
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export PYTHONDONTWRITEBYTECODE=1
+exec python3 -B "$here/testapple_cli.py" "$@"
