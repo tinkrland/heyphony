@@ -14,7 +14,7 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from comms import envelope, gates, registry
+from comms import envelope, gates, registry, replies
 from comms.recognica import cards as cardbook
 from comms import number
 
@@ -148,6 +148,14 @@ def make_handler(path=None, env=None):
             lanes = webhooks()
             if channel in lanes:
                 answer = self._lane(lanes[channel], raw, headers, parsed, segments)
+                plan = answer.get("reply")
+                if plan:
+                    # a reply plan in a 204's body is a reply nobody sends: the ack cannot carry the answer,
+                    # so the answer is queued while its token is alive and a sender picks it up after.
+                    try:
+                        replies.queue(channel, plan, env)
+                    except OSError:
+                        pass  # a full disk must not become a missed ack: the carrier would retry a message we hold
                 status = int(answer.get("status") or 200)
                 entry = answer.get("envelope") or (answer.get("body") or {}).get("envelope")
                 if status == 204:

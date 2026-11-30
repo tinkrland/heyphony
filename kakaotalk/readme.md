@@ -21,7 +21,8 @@ except that kakao states the deadline and means it.
 
 ## the token is the whole permission
 
-the event carries `callbackToken`, and it dies five minutes after the event. `reply_plan` refuses a token that
+the event carries `callbackToken`, and it dies five minutes after the event. the catcher queues that plan
+in `comms/replies.py` rather than losing it with the 204 body, and `bin/comms replies --send` drains it. `reply_plan` refuses a token that
 is older than that rather than sending a message kakao will reject, and the refusal names how late it is.
 
 ## what proves a request came from kakao

@@ -222,6 +222,25 @@ def cmd_reply(args):
     return 0 if said.get("sendable") else 1
 
 
+def cmd_replies(args):
+    """the outbox: what a lane wanted to say after its ack, and whether the token survived the wait."""
+    from comms import replies
+    names = [args.lane] if args.lane else replies.lanes()
+    if args.send:
+        said = [replies.drain(name) for name in names]
+        _out({"drained": said})
+        return 0 if all(row["failed"] == 0 for row in said) else 2
+    rows = {}
+    for name in names:
+        held = replies.pending(name)
+        rows[name] = {"live": sum(1 for row in held if not row.get("expired")),
+                      "expired": sum(1 for row in held if row.get("expired")),
+                      "rows": held if args.all else []}
+    _out({"queues": rows, "folder": str(replies.folder()),
+          "means": "a lane queues a reply when its ack cannot carry the answer; a dead token is dropped, not sent late"})
+    return 0
+
+
 def cmd_doctor(args):
     """the reason beside the rung: gate variable by variable, and what is one export away."""
     said = doctor.diagnose()
@@ -295,6 +314,11 @@ def build_parser():
     ry.add_argument("--token", default=None)
     ry.add_argument("--live", action="store_true")
     ry.set_defaults(func=cmd_reply)
+    rp = sub.add_parser("replies", help="the outbox: replies that had to leave after an ack")
+    rp.add_argument("--lane")
+    rp.add_argument("--send", action="store_true")
+    rp.add_argument("--all", action="store_true")
+    rp.set_defaults(func=cmd_replies)
     d = sub.add_parser("doctor"); d.set_defaults(func=cmd_doctor)
     return p
 

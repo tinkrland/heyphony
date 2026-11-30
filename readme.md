@@ -131,6 +131,17 @@ a card is one person, every lane they use, and a note. `bin/comms card` links a 
 
 the contact book underneath it is `comms/recognica/`, and it keeps three shelves rather than one list, because an owner, a person and another agent are not the same kind of entry: see [comms/recognica/readme.md](comms/recognica/readme.md), with the shelves at `comms/recognica/humans/owner/`, `comms/recognica/humans/people/` and `comms/recognica/agents/`.
 
+## the ack cannot carry the answer
+
+kakaotalk wants `2xx` inside one second and reads nothing after it, and its callback token dies five minutes
+after the event. a reply plan that lives only in a discarded 204 body is a reply nobody sends, so the catcher
+queues it in `comms/replies.py` and a sender drains it while the token is alive.
+
+the queue is one jsonl file per lane under `HEYPHONY_REPLIES`, and `bin/comms replies` reads it, `--all` shows
+the rows, `--send` drains. draining sends what is alive, drops what died while it waited and says how late it
+was, and keeps anything that failed so a carrier outage is a retry rather than a lost answer. the expired rule
+is the honest one: a reply arriving after its token died is not a reply.
+
 ## the two rules every lane inherits
 
 ### unset means closed
