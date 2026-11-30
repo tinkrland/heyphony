@@ -12,6 +12,8 @@ LANE = {
     "intake": "the linked device's own message stream",
     "relay": "same device, same cli",
     "gate": ("SIGNAL_CLI_URL",),
+    "route": None,
+    "route_why": "signal-cli holds the socket as a linked device; the carrier posts nowhere, so the stream is read rather than received",
     "state": "built",
     "evidence": "the linked device's own stream, planned and refused by name, and the suite drives both; nothing has been linked",
     "bootstrap": "heyphony get signal",

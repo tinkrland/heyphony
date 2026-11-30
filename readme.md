@@ -50,7 +50,13 @@ the route answers with the lane's own status. a lane that returns an envelope ha
 kakaotalk reads the ack as an ack and nothing else, and the message it acknowledged is stored anyway. a path nobody
 claims is a `404` that lists the routes that do exist, which is the difference between a wrong url and a silent one.
 
-turnkey is where this is going, and the honest place to measure from is what already runs: every lane on this branch is **built**, and the word is doing exact work: the gate, the payload shape and the catcher route are in this tree, and this branch's suite drives a signed post through each one. what is missing is not code, it is a message from the real carrier, which is the only thing that makes a lane `verified`. `bin/comms status` reports the rung per lane, and an unset secret reads `closed` rather than either of them.
+a lane with no route says why. discord holds a gateway socket, signal-cli holds a linked device, meetings joins a
+room in a browser, and streaming pushes to rtmp ingest: none of those carriers has a url to post to, so a route for
+them would be a route nobody calls. each carries `route_why` in its `LANE` dict, the root `GET /` hands them back
+under `no_route`, and a test fails if a lane is neither routed, nor legacy, nor able to say why it is neither. the
+distinction the test protects is between "the carrier never posts anywhere" and "nobody wired it".
+
+turnkey is where this is going, and the honest place to measure from is what already runs: every lane on this branch is **built**, and the word is doing exact work: the gate and the payload shape are in this tree, and so is the catcher route wherever the carrier posts to a url, which is nine of the thirteen. the other four dial out instead of listening, and each names that in its `LANE` dict rather than leaving a reader to guess. what is missing is not code, it is a message from the real carrier, which is the only thing that makes a lane `verified`. `bin/comms status` reports the rung per lane, and an unset secret reads `closed` rather than either of them.
 
 five states, defined once in `envelope.py` as `STATES` with the one-line `MEANS` beside it, so a lane cannot claim a rung that does not exist:
 

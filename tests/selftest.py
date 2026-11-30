@@ -1372,5 +1372,65 @@ class TestThePagesSayWhatTheCatcherDoes(unittest.TestCase):
         self.assertIn("subtypes are intake too", page)
         self.assertIn("ack is always `200`", page)
         self.assertIn("slack-<event_id>", page)
+
+
+class TestEveryLaneIsAccountedForAtTheDoor(unittest.TestCase):
+    """the folder rule made a lane reachable when its module landed. four lanes land without a route, and the
+    difference between "no route because the carrier posts nowhere" and "no route because nobody wired it" is
+    a sentence in the LANE dict, which is what this holds."""
+
+    def setUp(self):
+        from comms import catcher, registry
+        self.catcher = catcher
+        self.registry = registry
+
+    def test_every_lane_is_routed_legacy_or_says_why_it_is_neither(self):
+        routed = set(self.catcher.webhooks())
+        legacy = set(self.catcher.LEGACY)
+        silent = set(self.registry.routeless())
+        for name in self.registry.folders():
+            self.assertTrue(name in routed or name in legacy or name in silent,
+                            f"{name} claims built and the server has neither a route nor a reason")
+
+    def test_a_lane_that_names_no_route_does_not_also_expose_one(self):
+        for name in self.registry.routeless():
+            self.assertFalse(callable(getattr(self.registry._load(name), "handle", None)),
+                             f"{name} says it has no route and ships handle() anyway")
+            self.assertNotIn(name, self.catcher.LEGACY, f"{name} is both routeless and legacy")
+
+    def test_the_four_routeless_lanes_are_the_four_that_dial_out(self):
+        self.assertEqual(set(self.registry.routeless()), {"discord", "signal", "meetings", "streaming"})
+        for why in self.registry.routeless().values():
+            self.assertGreater(len(why), 40, "a reason is a sentence, not a shrug")
+
+    def test_the_root_get_hands_back_the_lanes_with_no_route(self):
+        """the claim is that GET / answers it, so ask GET /, on a socket, rather than build the body here."""
+        import threading
+        from http.server import HTTPServer
+        httpd = HTTPServer(("127.0.0.1", 0), self.catcher.make_handler(path=None, env={}))
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(httpd.shutdown)
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{httpd.server_port}/", timeout=5) as answer:
+                self.assertEqual(answer.status, 200)
+                said = json.loads(answer.read())
+        finally:
+            httpd.shutdown()
+        self.assertEqual(said["no_route"], self.registry.routeless())
+        self.assertEqual(set(said["no_route"]), {"discord", "signal", "meetings", "streaming"})
+        self.assertIn("gateway", said["no_route"]["discord"])
+
+    def test_a_routeless_lane_is_still_counted_in_the_status(self):
+        """routeless is not a rung: these four are built, gated and closed like the rest, just never posted to."""
+        said = self.registry.states(env={})
+        for name in self.registry.routeless():
+            self.assertEqual(said[name]["state"], "closed", f"{name} left the status when it lost its route")
+
+    def test_the_page_does_not_claim_a_route_for_a_lane_that_has_none(self):
+        page = (ROOT / "readme.md").read_text()
+        self.assertIn("no_route", page)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

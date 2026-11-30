@@ -39,6 +39,8 @@ LANE = {
     "intake": "the room: speech, chat, transcript",
     "relay": "speech and a shared screen, never a recording posted anywhere",
     "gate": ("ZOOM_SDK_KEY", "ZOOM_SDK_SECRET"),
+    "route": None,
+    "route_why": "the room is joined from a browser and heard over livekit; the carrier has no callback to offer",
     "state": "built",
     "evidence": "the zoom join token is minted and re-verified, and the suite drives both; no room has been joined",
 }

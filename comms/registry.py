@@ -29,6 +29,11 @@ def lanes():
     return {name: _load(name).LANE for name in folders()}
 
 
+def routeless():
+    """lane name -> why it has no http route, for the lanes whose carrier never posts to a url."""
+    return {name: spec["route_why"] for name, spec in lanes().items() if spec.get("route_why")}
+
+
 def states(env=None):
     """the live rung per lane. a receipt is only consulted when the inbox still holds the message it names."""
     from comms import receipts

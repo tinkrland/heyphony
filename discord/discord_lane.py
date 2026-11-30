@@ -11,6 +11,8 @@ LANE = {
     "intake": "guild events, mentions, watched voice states",
     "relay": "bot message, only in a channel that addressed it",
     "gate": ("DISCORD_BOT_TOKEN",),
+    "route": None,
+    "route_why": "the bot dials out to the gateway; discord has no url to post to, so the watch is the intake and the rest api is the reply",
     "state": "built",
     "evidence": "gateway events, answered only when addressed, and the suite drives both plans; nothing is connected",
 }

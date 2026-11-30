@@ -14,6 +14,8 @@ LANE = {
     "intake": "chat, if the platform's api allows reading it",
     "relay": "the stream itself: the one lane that publishes",
     "gate": ("TWITCH_CLIENT_ID", "KICK_STREAM_KEY"),
+    "route": None,
+    "route_why": "we push the stream to rtmp ingest; the only thing that arrives is chat, read through an api rather than posted",
     "state": "built",
     "evidence": "the one lane that publishes, so a human presses go-live, and the suite drives the plan; nothing has been streamed",
 }

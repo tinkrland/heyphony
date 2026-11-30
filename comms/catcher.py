@@ -191,7 +191,7 @@ def make_handler(path=None, env=None):
                 self._reply(said.get("status") or 400, said.get("body") or {})
                 return
             self._reply(200, {"lanes": registry.states(env), "webhooks": sorted(webhooks()),
-                              "legacy": sorted(LEGACY)})
+                              "legacy": sorted(LEGACY), "no_route": registry.routeless()})
 
         def log_message(self, *a):
             pass
