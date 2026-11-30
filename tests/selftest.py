@@ -612,6 +612,35 @@ class TestTheReadmesCannotDrift(unittest.TestCase):
         self.assertIn("the card, so nobody pastes a chat again", text)
         self.assertIn("an unknown sender is stored, not stitched", text)
 
+    def table_rows(self):
+        """the one table on the page, as name -> state. the page promises this is the registry, so it is checked."""
+        rows = {}
+        for line in self.readme().splitlines():
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if len(cells) == 5 and cells[0].startswith("`") and cells[0].endswith("`"):
+                rows[cells[0].strip("`")] = cells[4]
+        return rows
+
+    def test_every_lane_is_a_row_and_every_row_is_a_lane(self):
+        """the page says a missing lane is a test failure. until now only four lanes were checked, by hand."""
+        rows = self.table_rows()
+        lanes = registry.lanes()
+        self.assertEqual(sorted(rows), sorted(lanes), "the table and the tree disagree about which lanes exist")
+        for name, row in rows.items():
+            self.assertEqual(row, lanes[name]["state"], f"{name} is {lanes[name]['state']} in code and {row} on the page")
+
+    def test_the_status_paragraph_counts_the_lanes_it_actually_has(self):
+        """it said nine lanes, all designed, for a while after thirteen lanes were built."""
+        words = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+                 "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+                 "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20}
+        found = re.search(r"\*\*not verified\.\*\* (\w+) lanes, all (\w+)", self.readme())
+        self.assertIsNotNone(found, "the status paragraph stopped saying how many lanes there are")
+        count, state = found.group(1).lower(), found.group(2).lower()
+        self.assertIn(count, words)
+        self.assertEqual(words[count], len(registry.lanes()), "the page counts a different number of lanes than the tree")
+        self.assertEqual(state, "built", "every lane in the tree ships code, so the page says built")
+
     def test_the_branch_readme_points_at_the_shelved_book(self):
         text = self.readme()
         self.assertIn("comms/recognica/readme.md", text)
