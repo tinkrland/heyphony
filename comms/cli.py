@@ -230,7 +230,7 @@ def cmd_queue(args):
     """the inbox says what arrived; this says what still wants an answer, and takes a decision on one."""
     from comms import number, queue
     if args.mark:
-        said = queue.mark({"id": args.mark, "channel": args.lane}, args.as_, note=args.note)
+        said = queue.mark({"id": args.mark, "channel": args.lane, "thread": args.thread}, args.as_, note=args.note)
         _out(said)
         return 0 if said.get("ok") else 2
     try:
@@ -245,6 +245,15 @@ def cmd_queue(args):
     _out({"pending": waiting, "count": len(waiting), "ledger": str(queue.ledger()),
           "means": "a message is owed until a row names it: mark one replied, ignored or delegated, and the "
                    "inbox keeps growing while this stays the short list"})
+    return 0
+
+
+def cmd_intake(args):
+    """what the branch remembers about messages it has already taken, which is how a retry stays one message."""
+    from comms import intake
+    said = intake.seen()
+    said["store"] = str(intake.store_path())
+    _out(said)
     return 0
 
 
@@ -350,9 +359,12 @@ def build_parser():
     q.add_argument("--since", type=float)
     q.add_argument("--summary", action="store_true", help="counts by lane and the longest wait")
     q.add_argument("--mark", help="the stored message id to mark")
+    q.add_argument("--thread", help="the chat the id belongs to: telegram numbers messages per chat")
     q.add_argument("--as", dest="as_", help="replied, ignored or delegated")
     q.add_argument("--note", default="")
     q.set_defaults(func=cmd_queue)
+    it = sub.add_parser("intake", help="what has already arrived, so a carrier's retry is an ack and not a message")
+    it.set_defaults(func=cmd_intake)
     rp = sub.add_parser("replies", help="the outbox: replies that had to leave after an ack")
     rp.add_argument("--lane")
     rp.add_argument("--send", action="store_true")

@@ -15,9 +15,8 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from comms import envelope, gates, registry, replies
+from comms import envelope, gates, intake, registry, replies
 from comms.recognica import cards as cardbook
-from comms import number
 
 ALIASES = {"mail": "email"}
 
@@ -121,8 +120,8 @@ def make_handler(path=None, env=None):
             known = cardbook.resolve(cardbook.load(env), entry["channel"], entry["sender"] or "")
             if known.get("card"):
                 entry["card"] = known["card"]
-            stored, reason = number.inbox().append(entry, path)
-            return {"stored": stored, "reason": reason, "lane": lane}
+            # one message, once: a carrier retrying a post it already delivered is an ack, not a second message
+            return intake.accept(entry, path, env)
 
         def _lane(self, module, raw, headers, parsed, segments):
             """hand the post to the lane, which is the only verifier this branch has for it."""

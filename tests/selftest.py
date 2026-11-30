@@ -29,7 +29,7 @@ import urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from comms import cards as cardbook
-from comms import catcher, envelope, exports, gates, queue, receipts, registry
+from comms import catcher, envelope, exports, gates, intake, queue, receipts, registry
 from comms import cli as comms_cli
 from comms.recognica import cards as recognica_cards, roles as recognica_roles
 
@@ -515,6 +515,10 @@ class TestTheCatcherStoresWhatItVerifies(unittest.TestCase):
     becomes a 401 with nothing kept. the number is stubbed, because its own tests are on main."""
 
     def serve(self, env):
+        # the intake memory is state on the host, so each server gets its own: two tests sending the same
+        # telegram message are two messages, not one retried one.
+        import tempfile
+        env = {**env, "HEYPHONY_INTAKE": str(pathlib.Path(tempfile.mkdtemp()) / "intake.json")}
         import threading
         import unittest.mock as mock
         from http.server import HTTPServer
@@ -527,7 +531,7 @@ class TestTheCatcherStoresWhatItVerifies(unittest.TestCase):
                 return True, "stored"
 
         stub = type("Number", (), {"inbox": staticmethod(lambda: Inbox())})
-        patcher = mock.patch.object(catcher, "number", stub)
+        patcher = mock.patch.object(intake, "number", stub)
         patcher.start()
         self.addCleanup(patcher.stop)
         httpd = HTTPServer(("127.0.0.1", 0), catcher.make_handler(path=None, env=env))
@@ -612,6 +616,10 @@ class TestTheCatcherCatchesEveryWebhookLane(unittest.TestCase):
     would have been a 404. every lane that handles its own post is driven through the http server here."""
 
     def serve(self, env):
+        # the intake memory is state on the host, so each server gets its own: two tests sending the same
+        # telegram message are two messages, not one retried one.
+        import tempfile
+        env = {**env, "HEYPHONY_INTAKE": str(pathlib.Path(tempfile.mkdtemp()) / "intake.json")}
         import threading
         import unittest.mock as mock
         from http.server import HTTPServer
@@ -624,7 +632,7 @@ class TestTheCatcherCatchesEveryWebhookLane(unittest.TestCase):
                 return True, "stored"
 
         stub = type("Number", (), {"inbox": staticmethod(lambda: Inbox())})
-        patcher = mock.patch.object(catcher, "number", stub)
+        patcher = mock.patch.object(intake, "number", stub)
         patcher.start()
         self.addCleanup(patcher.stop)
         httpd = HTTPServer(("127.0.0.1", 0), catcher.make_handler(path=None, env=env))
@@ -1667,6 +1675,10 @@ class TestTheOutboxSendsWhatTheAckCouldNot(unittest.TestCase):
         self.replies = replies
 
     def serve(self, env):
+        # the intake memory is state on the host, so each server gets its own: two tests sending the same
+        # telegram message are two messages, not one retried one.
+        import tempfile
+        env = {**env, "HEYPHONY_INTAKE": str(pathlib.Path(tempfile.mkdtemp()) / "intake.json")}
         import threading
         from http.server import HTTPServer
         stored = []
@@ -1677,7 +1689,7 @@ class TestTheOutboxSendsWhatTheAckCouldNot(unittest.TestCase):
                 return True, "stored"
 
         stub = type("Number", (), {"inbox": staticmethod(lambda: Inbox())})
-        patcher = unittest.mock.patch.object(catcher, "number", stub)
+        patcher = unittest.mock.patch.object(intake, "number", stub)
         patcher.start()
         self.addCleanup(patcher.stop)
         httpd = HTTPServer(("127.0.0.1", 0), catcher.make_handler(path=None, env=env))
@@ -2176,7 +2188,7 @@ class TestTheInboxCannotSayWhatIsLeft(unittest.TestCase):
         queue.mark(self.rows[1], "replied", now=2200)
         rows = queue.read()
         self.assertEqual([r["action"] for r in rows], ["delegated", "replied"])
-        self.assertEqual(queue.handled(rows)["line:2"]["action"], "replied")
+        self.assertEqual(queue.handled(rows)["line|u2|2"]["action"], "replied")
         self.assertEqual(queue.pending(self.rows, now=2300)[0]["id"], "1")
 
     def test_a_word_that_is_not_an_action_is_refused_and_nothing_is_written(self):
@@ -2184,6 +2196,23 @@ class TestTheInboxCannotSayWhatIsLeft(unittest.TestCase):
         self.assertFalse(said["ok"])
         self.assertEqual(said["actions"], ["replied", "ignored", "delegated"])
         self.assertFalse(self.path.exists())
+
+    def test_two_chats_numbering_their_first_message_the_same_are_two_messages(self):
+        """telegram counts per chat, so answering one chat's message 1 must leave the other chat's message 1 owed."""
+        chats = [{"id": "1", "channel": "telegram", "thread": "chatA", "sender": "a", "at": 1000},
+                 {"id": "1", "channel": "telegram", "thread": "chatB", "sender": "b", "at": 1000}]
+        self.assertNotEqual(queue.key(chats[0]), queue.key(chats[1]))
+        queue.mark(chats[0], "replied", now=2000)
+        waiting = queue.pending(chats, now=2000)
+        self.assertEqual([row["thread"] for row in waiting], ["chatB"])
+        self.assertEqual(queue.summary(chats, now=2000)["marked"], 1)
+
+    def test_a_row_from_before_the_thread_joined_the_key_asks_again(self):
+        """the old key was lane and id; it no longer matches, so the message reads as owed once, which is loud."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text('{"key": "telegram:1", "lane": "telegram", "id": "1", "action": "replied"}\n')
+        fresh = [{"id": "1", "channel": "telegram", "thread": "chatA", "at": 1000}]
+        self.assertEqual(len(queue.pending(fresh, now=2000)), 1)
 
     def test_a_mark_without_a_lane_is_refused_because_ids_collide(self):
         said = queue.mark({"id": "1"}, "replied")
@@ -2201,7 +2230,7 @@ class TestTheInboxCannotSayWhatIsLeft(unittest.TestCase):
 
     def test_a_torn_line_is_not_a_decision(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text('{"key": "line:1", "lane": "line", "id": "1", "action": "replied"}\n{"key": "li\n')
+        self.path.write_text('{"key": "line|u1|1", "lane": "line", "id": "1", "action": "replied"}\n{"key": "li\n')
         self.assertEqual(len(queue.read()), 1)
         self.assertEqual([r["id"] for r in queue.pending(self.rows, now=2000)], ["1", "2"])
 
@@ -2232,6 +2261,181 @@ class TestTheInboxCannotSayWhatIsLeft(unittest.TestCase):
             code = comms_cli.main(["queue", "--mark", "1", "--as", "replied", "--lane", "line"])
         self.assertEqual(code, 0)
         self.assertTrue(json.loads(buffer.getvalue())["ok"])
+
+
+class TestARetryIsNotASecondMessage(unittest.TestCase):
+    """every carrier retries a post it thinks was lost, and the inbox is append-only, so without a memory a
+    retry is a second message and an agent answers the same question twice in a row."""
+
+    def setUp(self):
+        import tempfile
+        self.dir = pathlib.Path(tempfile.mkdtemp())
+        self.env = {"HEYPHONY_INTAKE": str(self.dir / "intake.json")}
+        self.stored = []
+        self.works = True
+        outer = self
+
+        class Inbox:
+            def append(self, entry, path=None):
+                if not outer.works:
+                    return False, "the disk said no"
+                outer.stored.append(entry)
+                return True, "stored"
+
+        self.inbox = Inbox()
+        stub = type("Number", (), {"inbox": staticmethod(lambda: outer.inbox)})
+        self.patcher = unittest.mock.patch.object(intake, "number", stub)
+        self.patcher.start()
+        self.addCleanup(self.patcher.stop)
+
+    def row(self, **over):
+        said = {"channel": "telegram", "thread": "chatA", "sender": "u1", "id": "7", "at": 1000, "body": "hi"}
+        said.update(over)
+        return said
+
+    def test_the_same_post_twice_is_stored_once_and_the_second_one_says_so(self):
+        first = intake.accept(self.row(), env=self.env, now=2000)
+        again = intake.accept(self.row(), env=self.env, now=2030)
+        self.assertTrue(first["stored"])
+        self.assertFalse(again["stored"])
+        self.assertEqual(again["reason"], "duplicate")
+        self.assertEqual(again["first_at"], 2000)
+        self.assertEqual(len(self.stored), 1)
+        self.assertIn("twice", again["means"])
+
+    def test_a_duplicate_is_not_a_refusal_it_is_an_ack(self):
+        intake.accept(self.row(), env=self.env, now=2000)
+        again = intake.accept(self.row(), env=self.env, now=2000)
+        self.assertNotIn("error", again)
+        self.assertEqual(again["lane"], "telegram")
+
+    def test_the_same_id_from_another_lane_is_another_message(self):
+        self.assertTrue(intake.accept(self.row(), env=self.env, now=2000)["stored"])
+        self.assertTrue(intake.accept(self.row(channel="slack"), env=self.env, now=2000)["stored"])
+        self.assertEqual(len(self.stored), 2)
+
+    def test_telegram_numbering_per_chat_keeps_both_first_messages(self):
+        """the id alone would swallow chat B's message 1 because chat A already sent one."""
+        self.assertTrue(intake.accept(self.row(thread="chatA"), env=self.env, now=2000)["stored"])
+        self.assertTrue(intake.accept(self.row(thread="chatB", sender="u2"), env=self.env, now=2000)["stored"])
+        self.assertEqual(len(self.stored), 2)
+
+    def test_a_carrier_with_no_id_is_keyed_on_what_it_said(self):
+        a = self.row(id=None)
+        self.assertTrue(intake.accept(a, env=self.env, now=2000)["stored"])
+        self.assertFalse(intake.accept(a, env=self.env, now=2000)["stored"])
+        self.assertTrue(intake.accept(self.row(id=None, body="hi again"), env=self.env, now=2000)["stored"])
+        self.assertTrue(intake.key(a).split("|")[-1].startswith("h:"))
+
+    def test_the_window_lets_the_same_words_tomorrow_through(self):
+        """a retry lives for hours, so a key a day old is not a retry: the person genuinely wrote again."""
+        self.assertTrue(intake.accept(self.row(), env=self.env, now=1000)["stored"])
+        self.assertFalse(intake.accept(self.row(), env=self.env, now=1000 + intake.WINDOW - 1)["stored"])
+        self.assertTrue(intake.accept(self.row(), env=self.env, now=1000 + intake.WINDOW + 1)["stored"])
+
+    def test_the_mark_lands_after_the_message_so_a_failure_can_still_be_retried(self):
+        self.works = False
+        refused = intake.accept(self.row(), env=self.env, now=2000)
+        self.assertFalse(refused["stored"])
+        self.assertEqual(intake.seen(env=self.env, now=2000)["keys"], 0,
+                         "a message nobody stored must not be marked as stored")
+        self.works = True
+        self.assertTrue(intake.accept(self.row(), env=self.env, now=2010)["stored"])
+
+    def test_two_threads_racing_the_same_retry_store_it_once(self):
+        import threading
+        answers = []
+        def post():
+            answers.append(intake.accept(self.row(), env=self.env, now=2000)["stored"])
+        threads = [threading.Thread(target=post) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(answers.count(True), 1)
+        self.assertEqual(len(self.stored), 1)
+
+    def test_the_cap_keeps_the_newest_keys_rather_than_growing_forever(self):
+        keys = {f"k{i}": 1000 + i for i in range(intake.CAP + 10)}
+        kept = intake._prune(keys, 1000 + intake.CAP + 9)
+        self.assertEqual(len(kept), intake.CAP)
+        self.assertNotIn("k0", kept)
+        self.assertIn(f"k{intake.CAP + 9}", kept)
+
+    def test_seen_names_what_it_remembers_and_the_price_of_the_window(self):
+        intake.accept(self.row(), env=self.env, now=2000)
+        said = intake.seen(env=self.env, now=2000)
+        self.assertEqual(said["window_hours"], 24)
+        self.assertEqual(said["keys"], 1)
+        self.assertEqual(said["oldest_hours"], 0.0)
+        self.assertIn("tomorrow", said["note"])
+
+    def test_the_command_says_where_the_memory_lives(self):
+        buffer = io.StringIO()
+        with unittest.mock.patch.dict(os.environ, self.env, clear=False), contextlib.redirect_stdout(buffer):
+            code = comms_cli.main(["intake"])
+        said = json.loads(buffer.getvalue())
+        self.assertEqual(code, 0)
+        self.assertEqual(said["store"], self.env["HEYPHONY_INTAKE"])
+
+    def test_the_two_ways_this_goes_wrong_are_refused_in_words(self):
+        self.assertIn("id-alone", intake.REFUSED)
+        self.assertIn("no-window", intake.REFUSED)
+        self.assertIn("per chat", intake.REFUSED["id-alone"])
+
+
+class TestTheCatcherAcksARetryInsteadOfStoringIt(unittest.TestCase):
+    """the carrier's side of the same story: a second post of the same event is answered 2xx, kept once."""
+
+    def setUp(self):
+        import tempfile
+        self.dir = pathlib.Path(tempfile.mkdtemp())
+        self.env = {"HEYPHONY_INTAKE": str(self.dir / "intake.json"),
+                    "LINE_CHANNEL_SECRET": "lc", "LINE_CHANNEL_ACCESS_TOKEN": "t",
+                    "LINE_ALLOWED_USERS": "U1"}
+        self.line = registry._load("line")
+
+    def serve(self):
+        import threading
+        from http.server import HTTPServer
+        stored = []
+
+        class Inbox:
+            def append(self, entry, path=None):
+                stored.append(entry)
+                return True, "stored"
+
+        stub = type("Number", (), {"inbox": staticmethod(lambda: Inbox())})
+        patcher = unittest.mock.patch.object(intake, "number", stub)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        httpd = HTTPServer(("127.0.0.1", 0), catcher.make_handler(path=None, env=self.env))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        return f"http://127.0.0.1:{httpd.server_address[1]}", stored
+
+    def post(self, url, body, headers):
+        request = urllib.request.Request(url, data=body.encode(), method="POST", headers=headers)
+        with urllib.request.urlopen(request, timeout=5) as answer:
+            raw = answer.read().decode()
+            return answer.status, (json.loads(raw) if raw.strip() else None)
+
+    def test_the_same_line_event_twice_is_stored_once_and_answered_twice(self):
+        base, stored = self.serve()
+        raw = json.dumps({"destination": "U0", "events": [
+            {"type": "message", "webhookEventId": "WE1", "timestamp": 1781006400000,
+             "replyToken": "rt", "source": {"userId": "U1", "type": "user"},
+             "message": {"type": "text", "id": "1", "text": "are you there"}}]})
+        headers = {"x-line-signature": self.line.sign("lc", raw), "content-type": "application/json"}
+        first_status, first = self.post(f"{base}/line", raw, headers)
+        retry_status, retry = self.post(f"{base}/line", raw, headers)
+        self.assertEqual(first_status, 200, first)
+        self.assertEqual(retry_status, 200, retry)
+        self.assertTrue(first["stored"], first)
+        self.assertFalse(retry["stored"], retry)
+        self.assertEqual(retry["reason"], "duplicate")
+        self.assertEqual(len(stored), 1, "a retry is an ack, not a second message")
 
 
 if __name__ == "__main__":

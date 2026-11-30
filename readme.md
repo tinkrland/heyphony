@@ -43,8 +43,11 @@ read sees everything the first did, and nothing in this tree ever marked a messa
 is that missing state, and it lives here rather than in the inbox because writing to the number's record to say
 "seen" would be pretending to be the carrier.
 
-a mark is one of three words, `replied`, `ignored` or `delegated`, keyed by the carrier's own id plus the lane,
-because two carriers can number their messages the same way. `comms queue` prints what has no mark, longest
+a mark is one of three words, `replied`, `ignored` or `delegated`, keyed by the lane, the thread and the
+carrier's own id: two carriers can number their messages the same way, and telegram numbers them per chat,
+so the id alone would answer chat A's message 1 and swallow chat B's. rows written before the thread joined
+the key no longer match, so anything already answered reads as owed once, which asks again rather than
+swallowing. `comms queue` prints what has no mark, longest
 wait first; `--summary` counts it by lane and names the lanes with messages and no decision on any of them;
 `--mark <id> --lane <lane> --as <word>` takes one. marking the same way twice answers `already` and writes
 nothing, while a change of mind writes a second row, so the history of what was thought and when survives.
@@ -189,6 +192,29 @@ the lock is advisory and local, which is the honest limit: `flock` holds across 
 nothing to a second machine writing the same folder. sharing the queue over a network filesystem would need a
 different answer, and nobody is doing that today. the lock file is never unlinked, because deleting a lock file
 that another process is about to open is how two locks become one.
+
+## a retry is not a second message
+
+every carrier here retries. slack tries three times in half an hour, telegram for an hour, whatsapp for most of a
+day, and each retry carries the same message because the first answer was slow, or lost, or arrived after a
+timeout the carrier had already given up on. the inbox is append-only, so a retry that lands twice is two
+messages, two cards resolved, and an agent answering the same question twice in a row.
+
+`comms/intake.py` keeps a short memory beside the inbox, keyed by the lane, the thread and the carrier's own id,
+because telegram numbers messages per chat and an id alone would make two chats' first messages one message.
+where a carrier gives no id, the key is a hash of lane, thread, sender, time and body, and the honest limit is
+that two genuinely identical messages in the same second are one message.
+
+the memory is bounded at a day and five thousand keys, because a carrier retries for hours and not for weeks:
+the same words the next morning are a new message rather than silence. a duplicate is answered `stored: false`
+with `reason: duplicate` and the time it first landed, and the ack stays `2xx`, because the carrier has done its
+job either way and a 4xx would only make it try harder. the mark is written after the append, under the same
+lock: a crash between them costs one duplicate on the next retry, and the other order costs a message nobody
+ever sees.
+
+`bin/comms intake` prints the window, the count and the oldest key, for the operator asking why something did or
+did not land twice. the limit is the outbox's: one host, one file, `flock` across processes and nothing across
+machines.
 
 ## the two rules every lane inherits
 

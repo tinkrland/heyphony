@@ -20,6 +20,11 @@ three rules worth stating because each one is a way this goes wrong:
 - the ledger only marks, it never unmarks. reopening a message is a new row with a later time, so the
   history of what was thought and when survives, which is what makes the ledger worth reading at all.
 
+a key is the lane, the thread and the id, and all three matter. telegram numbers messages per chat, so the
+id alone would make two chats' first message the same message and answer one of them twice. rows written
+before the thread joined the key used lane and id, and they no longer match: anything already answered reads
+as pending once after this change, which is the safe direction, because it asks again rather than swallows.
+
 the limit, on the page rather than discovered later: this is a local file on one host, like the outbox.
 two agents on two machines keep two ledgers, and the inbox they share is the only thing that agrees.
 """
@@ -42,9 +47,15 @@ def ledger(env=None):
 
 
 def key(row):
-    """the carrier's id plus the lane, because two carriers can number their messages the same way."""
+    """the carrier's id, scoped to its lane and its thread.
+
+    the lane is there because two carriers number their messages the same way. the thread is there for a
+    sharper reason: telegram numbers messages per chat, so a key of lane and id alone makes chat A's first
+    message and chat B's first message the same message, and answering one of them answers both.
+    """
     lane = row.get("channel") or row.get("lane") or "?"
-    return f"{lane}:{row.get('id')}"
+    thread = str(row.get("thread") or row.get("sender") or "-")
+    return f"{lane}|{thread}|{row.get('id')}"
 
 
 def read(env=None):
@@ -72,8 +83,9 @@ def mark(row, action, note="", env=None, now=None):
         return {"ok": False, "why": f"an action is one of {', '.join(ACTIONS)}", "actions": list(ACTIONS)}
     if isinstance(row, dict):
         ident, lane = row.get("id"), row.get("channel") or row.get("lane")
+        thread = row.get("thread") or row.get("sender")
     else:
-        ident, lane = row, None
+        ident, lane, thread = row, None, None
     ident = str(ident or "").strip()
     if not ident:
         return {"ok": False, "why": "a mark names the message it answers, so it needs an id"}
@@ -81,7 +93,8 @@ def mark(row, action, note="", env=None, now=None):
         return {"ok": False,
                 "why": "a mark needs the lane as well as the id: two carriers can use the same message number",
                 "hint": "pass the stored envelope, or the lane with --lane"}
-    entry = {"key": f"{lane}:{ident}", "lane": lane, "id": ident, "action": action,
+    entry = {"key": key({"lane": lane, "id": ident, "thread": thread}), "lane": lane, "id": ident,
+             "thread": thread or None, "action": action,
              "note": str(note or "").strip()[:280], "at": int(now if now is not None else time.time())}
     rows = read(env)
     before = next((r for r in rows if r.get("key") == entry["key"]), None)
