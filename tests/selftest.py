@@ -439,22 +439,31 @@ class TestTheOneCommand(unittest.TestCase):
 
 
 class TestTheCatcherKnowsEveryLanePath(unittest.TestCase):
-    """a route naming a folder that is not a lane is a typo nobody finds until a webhook fires."""
+    """a lane that handles its own posts has a route, and the route table is read from the folders."""
+
+    def test_every_lane_that_handles_a_post_has_a_route(self):
+        for name in catcher.webhooks():
+            self.assertIn(name, catcher.routes(), f"{name} exposes handle() and nothing would ever call it")
 
     def test_every_route_names_a_lane_that_exists(self):
         lanes = set(registry.folders())
-        for route, name in catcher.ROUTES.items():
-            self.assertIn(name, lanes, f"/{route} points at {name}, which is not a folder")
+        for route in catcher.routes():
+            self.assertIn(catcher.ALIASES.get(route, route), lanes, f"/{route} points at a folder that is not there")
 
     def test_the_long_lived_lanes_have_no_route(self):
         for name in ("discord", "signal", "meetings", "streaming"):
-            self.assertNotIn(name, catcher.ROUTES.values(),
+            self.assertNotIn(name, catcher.webhooks(),
                              f"{name} is not a webhook, so it must not have a route")
+            self.assertNotIn(name, catcher.routes())
+
+    def test_the_legacy_three_are_named_with_a_reason_each(self):
+        self.assertEqual(set(catcher.LEGACY), {"email", "imessage", "whatsapp"})
+        for name, reason in catcher.LEGACY.items():
+            self.assertTrue(reason.strip(), f"{name} is legacy with no reason beside it")
+            self.assertNotIn(name, catcher.webhooks(), f"{name} handles its own posts now, so drop the legacy row")
 
     def test_texts_are_not_caught_here(self):
-        self.assertNotIn("sms", catcher.ROUTES, "texts belong to the number, which catches its own events")
-
-
+        self.assertNotIn("sms", catcher.routes(), "texts belong to the number, which catches its own events")
 
 
 class TestTheCatcherStoresWhatItVerifies(unittest.TestCase):
@@ -502,7 +511,9 @@ class TestTheCatcherStoresWhatItVerifies(unittest.TestCase):
 
     def test_a_signed_event_is_stored_as_one_envelope(self):
         base, stored = self.serve({"SLACK_SIGNING_SECRET": "s3"})
-        raw = json.dumps({"event": {"user": "U1", "text": "are you there"}})
+        raw = json.dumps({"type": "event_callback", "event_id": "Ev1",
+                          "event": {"type": "message", "user": "U1", "channel": "C1",
+                                    "text": "are you there", "ts": "1781006400.000100"}})
         status, body = self.post(f"{base}/slack", raw, self.signed("s3", raw))
         self.assertEqual(status, 200, body)
         self.assertTrue(body["stored"])
@@ -515,14 +526,16 @@ class TestTheCatcherStoresWhatItVerifies(unittest.TestCase):
 
     def test_an_unsigned_event_is_a_401_and_is_not_kept(self):
         base, stored = self.serve({"SLACK_SIGNING_SECRET": "s3"})
-        raw = json.dumps({"event": {"user": "U1", "text": "let me in"}})
+        raw = json.dumps({"type": "event_callback",
+                          "event": {"type": "message", "user": "U1", "text": "let me in"}})
         status, body = self.post(f"{base}/slack", raw, {"content-type": "application/json"})
         self.assertEqual(status, 401, body)
         self.assertEqual(stored, [], "an unverified payload reached the store")
 
     def test_a_wrong_signature_is_a_401_even_with_the_header_present(self):
         base, stored = self.serve({"SLACK_SIGNING_SECRET": "s3"})
-        raw = json.dumps({"event": {"user": "U1", "text": "forged"}})
+        raw = json.dumps({"type": "event_callback",
+                          "event": {"type": "message", "user": "U1", "text": "forged"}})
         status, _ = self.post(f"{base}/slack", raw, self.signed("not-the-secret", raw))
         self.assertEqual(status, 401)
         self.assertEqual(stored, [])
@@ -548,6 +561,152 @@ class TestTheCatcherStoresWhatItVerifies(unittest.TestCase):
             payload = json.loads(answer.read())
         self.assertIn("lanes", payload)
         self.assertEqual(set(payload["lanes"]), set(registry.folders()))
+
+
+class TestTheCatcherCatchesEveryWebhookLane(unittest.TestCase):
+    """the bug this fixes: four lanes said built and the server had no route for them, so a real callback
+    would have been a 404. every lane that handles its own post is driven through the http server here."""
+
+    def serve(self, env):
+        import threading
+        import unittest.mock as mock
+        from http.server import HTTPServer
+
+        stored = []
+
+        class Inbox:
+            def append(self, entry, path=None):
+                stored.append(entry)
+                return True, "stored"
+
+        stub = type("Number", (), {"inbox": staticmethod(lambda: Inbox())})
+        patcher = mock.patch.object(catcher, "number", stub)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        httpd = HTTPServer(("127.0.0.1", 0), catcher.make_handler(path=None, env=env))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        return f"http://127.0.0.1:{httpd.server_address[1]}", stored
+
+    def post(self, url, body, headers=None):
+        request = urllib.request.Request(url, data=body.encode(), method="POST", headers=headers or {})
+        try:
+            with urllib.request.urlopen(request, timeout=5) as answer:
+                raw = answer.read().decode()
+                return answer.status, (json.loads(raw) if raw.strip() else None)
+        except urllib.error.HTTPError as error:
+            raw = error.read().decode()
+            return error.code, (json.loads(raw) if raw.strip() else None)
+
+    def test_line_is_stored_through_the_route_its_lane_documents(self):
+        line = registry._load("line")
+        env = {"LINE_CHANNEL_SECRET": "lc", "LINE_CHANNEL_ACCESS_TOKEN": "t", "LINE_ALLOWED_USERS": "U1"}
+        base, stored = self.serve(env)
+        raw = json.dumps({"destination": "U0", "events": [
+            {"type": "message", "webhookEventId": "WE1", "timestamp": 1781006400000,
+             "replyToken": "rt", "source": {"userId": "U1", "type": "user"},
+             "message": {"type": "text", "id": "1", "text": "are you there"}}]})
+        status, body = self.post(f"{base}/line", raw, {"x-line-signature": line.sign("lc", raw),
+                                                       "content-type": "application/json"})
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["stored"], body)
+        self.assertEqual(stored[0]["channel"], "line")
+        self.assertEqual(stored[0]["body"], "are you there")
+
+    def test_viber_needs_the_path_secret_and_stores_the_message(self):
+        env = {"VIBER_AUTH_TOKEN": "t", "VIBER_WEBHOOK_SECRET": "s3cret", "VIBER_ALLOWED_USERS": "u1"}
+        base, stored = self.serve(env)
+        raw = json.dumps({"event": "message", "timestamp": 1781006400000, "message_token": 2,
+                          "sender": {"id": "u1", "name": "A"},
+                          "message": {"type": "text", "text": "hello from viber"}})
+        wrong, _ = self.post(f"{base}/viber/not-the-secret", raw)
+        self.assertEqual(wrong, 401, "the path is the only lock viber has")
+        self.assertEqual(stored, [])
+        status, body = self.post(f"{base}/viber/s3cret", raw)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(stored[0]["body"], "hello from viber")
+
+    def test_the_viber_probe_is_answered_and_nothing_is_stored(self):
+        env = {"VIBER_AUTH_TOKEN": "t", "VIBER_WEBHOOK_SECRET": "s3cret"}
+        base, stored = self.serve(env)
+        status, body = self.post(f"{base}/viber/s3cret", json.dumps({"event": "webhook", "timestamp": 1}))
+        self.assertEqual(status, 200, body)
+        self.assertEqual(stored, [])
+
+    def test_wecom_arrives_encrypted_and_leaves_as_an_envelope(self):
+        wechat = registry._load("wechat")
+        key = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFG"
+        env = {"WECOM_TOKEN": "tok", "WECOM_ENCODING_AES_KEY": key, "WECOM_ROBOT_KEY": "k"}
+        base, stored = self.serve(env)
+        message = ("<xml><ToUserName><![CDATA[gh_1]]></ToUserName>"
+                   "<FromUserName><![CDATA[u1]]></FromUserName><CreateTime>1781006400</CreateTime>"
+                   "<MsgType><![CDATA[text]]></MsgType><Content><![CDATA[hello from wecom]]></Content>"
+                   "<MsgId>123</MsgId></xml>")
+        cipher = wechat.encrypt(key, message, "gh_1")
+        body = f"<xml><Encrypt><![CDATA[{cipher}]]></Encrypt></xml>"
+        stamp, nonce = "1781006400", "n0nce"
+        query = urllib.parse.urlencode({"msg_signature": wechat.sign("tok", stamp, nonce, cipher),
+                                        "timestamp": stamp, "nonce": nonce})
+        status, said = self.post(f"{base}/wechat?{query}", body)
+        self.assertEqual(status, 200, said)
+        self.assertEqual(stored[0]["body"], "hello from wecom")
+        bad, _ = self.post(f"{base}/wechat?msg_signature=wrong&timestamp={stamp}&nonce={nonce}", body)
+        self.assertEqual(bad, 401)
+        self.assertEqual(len(stored), 1)
+
+    def test_the_wecom_challenge_comes_back_as_plaintext(self):
+        wechat = registry._load("wechat")
+        key = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFG"
+        env = {"WECOM_TOKEN": "tok", "WECOM_ENCODING_AES_KEY": key}
+        base, _ = self.serve(env)
+        cipher = wechat.encrypt(key, "echo-me", "gh_1")
+        stamp, nonce = "1781006400", "n0nce"
+        query = urllib.parse.urlencode({"token": "tok", "msg_signature": wechat.sign("tok", stamp, nonce, cipher),
+                                        "timestamp": stamp, "nonce": nonce, "echostr": cipher})
+        with urllib.request.urlopen(f"{base}/wechat?{query}", timeout=5) as answer:
+            self.assertEqual(answer.status, 200)
+            self.assertEqual(answer.read().decode(), "echo-me")
+            self.assertTrue(answer.headers["Content-Type"].startswith("text/plain"))
+
+    def test_kakaotalk_gets_a_204_with_no_body_and_the_message_is_stored(self):
+        env = {"KAKAO_BOT_TOKEN": "t", "KAKAO_WEBHOOK_SECRET": "s"}
+        base, stored = self.serve(env)
+        raw = json.dumps({"op": 0, "t": "MESSAGE_CREATE", "d": {
+            "id": 558185822630215770, "content": "hello from kakao", "isChannelChatroom": False,
+            "botGroupKey": "bgk", "botUserKey": "buk", "timestamp": "2026-06-09T12:34:56.789Z",
+            "callbackToken": "cb"}})
+        status, body = self.post(f"{base}/kakaotalk", raw, {"X-Kakao-Webhook-Secret": "s"})
+        self.assertEqual(status, 204, "kakao wants 2xx inside a second, and the reply is a second call")
+        self.assertIsNone(body, "a 204 carries no body, and kakao reads the body as a failed skill response")
+        self.assertEqual(stored[0]["body"], "hello from kakao")
+        self.assertEqual(stored[0]["channel"], "kakaotalk")
+
+    def test_telegram_still_arrives_through_the_same_route(self):
+        env = {"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_WEBHOOK_SECRET": "s", "TELEGRAM_ALLOWED_CHATS": "42"}
+        base, stored = self.serve(env)
+        raw = json.dumps({"update_id": 7, "message": {"message_id": 5, "date": 1781006400,
+                                                      "from": {"id": 42, "username": "sam"},
+                                                      "chat": {"id": 42, "type": "private"},
+                                                      "text": "hello from telegram"}})
+        status, body = self.post(f"{base}/telegram", raw, {"X-Telegram-Bot-Api-Secret-Token": "s"})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(stored[0]["body"], "hello from telegram")
+
+    def test_a_404_lists_the_routes_that_do_exist(self):
+        base, _ = self.serve({})
+        status, body = self.post(f"{base}/myspace", "{}")
+        self.assertEqual(status, 404)
+        self.assertIn("kakaotalk", body["routes"])
+        self.assertIn("line", body["routes"])
+
+    def test_the_root_get_names_the_webhooks_and_the_legacy_three(self):
+        base, _ = self.serve({})
+        with urllib.request.urlopen(f"{base}/", timeout=5) as answer:
+            payload = json.loads(answer.read())
+        self.assertEqual(set(payload["lanes"]), set(registry.folders()))
+        self.assertEqual(sorted(payload["webhooks"]), sorted(catcher.webhooks()))
+        self.assertEqual(sorted(payload["legacy"]), sorted(catcher.LEGACY))
 
 
 class TestTheLadderHasARungForBuiltWork(unittest.TestCase):
@@ -1040,6 +1199,8 @@ class TestAReceiptIsHowALaneLeavesBuilt(unittest.TestCase):
         self.assertIn("drops back to", page)
 
 
+
+
 class TestTheDoctorNamesTheReason(unittest.TestCase):
     """`status` says closed for two different machines. doctor is the one that tells them apart."""
 
@@ -1123,6 +1284,84 @@ class TestTheDoctorNamesTheReason(unittest.TestCase):
         self.assertIn("findings", said)
         self.assertEqual(said["summary"]["fixes"], 1)
 
+class TestSlackDecidesWhatIsAMessage(unittest.TestCase):
+    """one url carries everything slack sends, so the lane is where "message" is defined."""
 
+    def setUp(self):
+        from comms import registry
+        self.slack = registry._load("slack")
+
+    def _event(self, **event):
+        body = {"type": "event_callback", "event_id": "Ev123", "event": {"type": "message", "user": "U1",
+                                                                        "channel": "C1", "text": "hi there",
+                                                                        "ts": "1781006400.000100"}}
+        body["event"].update(event)
+        return body
+
+    def test_a_message_becomes_one_envelope(self):
+        said = self.slack.normalize(self._event())
+        self.assertTrue(said["ok"])
+        entry = said["envelope"]
+        self.assertEqual(entry["channel"], "slack")
+        self.assertEqual(entry["sender"], "U1")
+        self.assertEqual(entry["recipient"], "C1")
+        self.assertEqual(entry["body"], "hi there")
+        self.assertEqual(entry["at"], 1781006400)
+        self.assertEqual(entry["id"], "slack-Ev123")
+
+    def test_a_bot_message_is_not_a_message(self):
+        said = self.slack.normalize(self._event(bot_id="B1"))
+        self.assertFalse(said["ok"])
+        self.assertIn("loop", said["why"])
+
+    def test_a_subtype_is_intake_but_not_a_message(self):
+        said = self.slack.normalize(self._event(subtype="message_changed"))
+        self.assertFalse(said["ok"])
+        self.assertIn("message_changed", said["why"])
+
+    def test_a_message_with_no_text_is_an_upload_or_a_join(self):
+        said = self.slack.normalize(self._event(text="   "))
+        self.assertFalse(said["ok"])
+        self.assertIn("no text", said["why"])
+
+    def test_something_that_is_not_an_event_callback_is_named(self):
+        said = self.slack.normalize({"type": "app_rate_limited"})
+        self.assertFalse(said["ok"])
+        self.assertIn("app_rate_limited", said["why"])
+
+    def test_a_dropped_event_is_still_acknowledged_with_its_reason(self):
+        import json
+        env = {"SLACK_SIGNING_SECRET": "s"}
+        raw = json.dumps(self._event(bot_id="B1"))
+        import hashlib, hmac, time
+        stamp = str(int(time.time()))
+        sig = "v0=" + hmac.new(b"s", f"v0:{stamp}:{raw}".encode(), hashlib.sha256).hexdigest()
+        said = self.slack.handle(raw, {"x-slack-signature": sig, "x-slack-request-timestamp": stamp}, env=env)
+        self.assertEqual(said["status"], 200, "slack retries anything that is not a 200")
+        self.assertIn("loop", said["body"]["means"])
+        self.assertNotIn("envelope", said["body"])
+
+
+class TestThePagesSayWhatTheCatcherDoes(unittest.TestCase):
+    """the routing rule is the thing a reader has to know to add a lane, so the page has to carry it."""
+
+    def test_the_root_page_states_the_folder_rule(self):
+        page = (ROOT / "readme.md").read_text()
+        self.assertIn("a route is a folder, not a row", page)
+        self.assertIn("exposes `handle(raw, headers, env)`", page)
+        self.assertIn("catcher.LEGACY", page)
+        self.assertIn("lists the routes that do exist", page)
+
+    def test_the_root_page_does_not_promise_a_signature_every_lane_lacks(self):
+        page = (ROOT / "readme.md").read_text()
+        self.assertNotIn("verifies a signature before it parses anything", page)
+        self.assertIn("whatever scheme the carrier actually gives you", page)
+
+    def test_the_slack_page_names_what_it_drops_and_why(self):
+        page = (ROOT / "slack" / "readme.md").read_text()
+        self.assertIn("bot_id", page)
+        self.assertIn("subtypes are intake too", page)
+        self.assertIn("ack is always `200`", page)
+        self.assertIn("slack-<event_id>", page)
 if __name__ == "__main__":
     unittest.main(verbosity=2)

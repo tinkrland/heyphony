@@ -2,7 +2,7 @@
 
 *turn one number into the rest of the stack: every carrier people already use, in one place an agent can read*
 
-this branch is the omnichannel half of heyphony, and it exists because a number is not a conversation. the number is one rail: somebody calls it, somebody texts it, and heyphony on `main` makes that handleable by a process. everything else people actually reach each other on is not the number, and that is what lives here: thirteen lanes, one envelope, and a catcher that verifies a signature before it parses anything.
+this branch is the omnichannel half of heyphony, and it exists because a number is not a conversation. the number is one rail: somebody calls it, somebody texts it, and heyphony on `main` makes that handleable by a process. everything else people actually reach each other on is not the number, and that is what lives here: thirteen lanes, one envelope, and a catcher that verifies before it parses anything, with whatever scheme the carrier actually gives you.
 
 if you are looking for the number, the inbox, the call log or the install, you are on the wrong branch. `main` holds all of that, and this branch depends on it rather than the other way around.
 
@@ -35,6 +35,20 @@ two of those are not webhooks and the difference is worth keeping straight. the 
 `bin/comms` is the one command, and it is deliberately a shim over `python3 -m comms.cli` so the module is the thing you can read. it answers `setup` (the plan per lane, in lane order, with the gate each one needs), `status` (every lane and whether it is open), `verify` and `receipts` (how a lane leaves `built`), `inbox` (what arrived, from the number's own inbox), `serve` (the catcher), `card` and `recognica` (the contact book), and `doctor` (the reason beside the rung: which gate variables are set, which are missing, and which lane is one export from opening, non-zero when a gate is half set). the lane-specific verbs hang off the same command rather than spawning nine binaries: `join` and `audio` for meetings, `watch` for the monitoring lanes, `go-live` for the one lane that publishes, `signal` for the linked device, `signup` for what an account needs before it will answer.
 
 the modules are the ideas: `envelope.py` is the one shape and the refusal list, `gates.py` is the three signature schemes, `registry.py` finds folders instead of reading a list, `catcher.py` is the http routes and the store, `cards.py` is this repo's front door to the contact book, `signup.py` is what a carrier wants before it will talk, and `audio.py` is the microphone story per room.
+
+### a route is a folder, not a row
+
+the catcher used to keep a table of routes, which meant a lane was reachable when somebody remembered to add a line
+rather than when the lane landed. now a lane is a webhook when it exposes `handle(raw, headers, env)` and its folder
+name is the path, so `POST /line` reaches the line lane because `line/line_lane.py` has a `handle`, and a new lane is
+reachable the moment its module exists. three lanes predate that shape and are named in `catcher.LEGACY` with the
+reason each is still normalised in the catcher instead of in its own folder, and `mail` is the one alias, kept because
+a webhook url already registered with it should not break.
+
+the route answers with the lane's own status. a lane that returns an envelope has it stored and reports
+`{"stored": ..., "reason": ..., "lane": ...}`; a lane that returns `204` gets `204` with no body at all, because
+kakaotalk reads the ack as an ack and nothing else, and the message it acknowledged is stored anyway. a path nobody
+claims is a `404` that lists the routes that do exist, which is the difference between a wrong url and a silent one.
 
 turnkey is where this is going, and the honest place to measure from is what already runs: every lane on this branch is **built**, and the word is doing exact work: the gate, the payload shape and the catcher route are in this tree, and this branch's suite drives a signed post through each one. what is missing is not code, it is a message from the real carrier, which is the only thing that makes a lane `verified`. `bin/comms status` reports the rung per lane, and an unset secret reads `closed` rather than either of them.
 

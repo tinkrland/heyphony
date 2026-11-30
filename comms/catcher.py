@@ -1,19 +1,49 @@
-"""the catcher for the umbrella's lanes: email, imessage, whatsapp, slack, telegram.
+"""the catcher for the umbrella's lanes: every webhook lane in the tree, found by folder.
 
-each route verifies its own scheme before anything is parsed or stored, and every
-stored message lands in the shared inbox with channel set. sms is not here: texts
-belong to the telephony folder, which catches its own provider events.
+a lane is a webhook when it exposes `handle(raw, headers, env)`, and its folder name is the route, so a new
+lane is reachable the moment its module lands rather than when somebody remembers to add a row here. three
+lanes predate that shape and are named in `LEGACY` with the reason each is still caught by this file.
+
+the route answers with the lane's own status and body, except that a stored envelope is reported instead of
+the lane's placeholder: `{"stored": ..., "reason": ..., "lane": ...}`. a 204 is sent with no body at all,
+because kakaotalk reads the ack as an ack and nothing else.
 """
+import inspect
 import json
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs, urlparse
 
-from comms import envelope, gates
+from comms import envelope, gates, registry
 from comms.recognica import cards as cardbook
 from comms import number
 
-ROUTES = {"email": "email", "mail": "email", "imessage": "imessage",
-          "whatsapp": "whatsapp", "slack": "slack", "telegram": "telegram"}
+ALIASES = {"mail": "email"}
+
+LEGACY = {
+    "email": "the lane verifies and this file normalises, ported from prixie before lanes had handle()",
+    "imessage": "gates.v0 over the raw body with spectrum's nesting, no handle() on the lane yet",
+    "whatsapp": "gates.waha, sha256 or sha512 by header, waha's nesting, no handle() on the lane yet",
+}
+
+
+def webhooks():
+    """lane name -> module, for the lanes that answer their own posts."""
+    found = {}
+    for name in registry.folders():
+        module = registry._load(name)
+        if callable(getattr(module, "handle", None)):
+            found[name] = module
+    return found
+
+
+def routes():
+    """every path this server answers: the lanes that handle themselves, the legacy three, and the aliases."""
+    return sorted(set(webhooks()) | set(LEGACY) | set(ALIASES))
+
+
+def _query(parsed):
+    return {k: v[0] for k, v in parse_qs(parsed.query).items()}
 
 
 def pick(payload, *keys):
@@ -34,6 +64,7 @@ def pick(payload, *keys):
 
 
 def normalize(channel, payload):
+    """the legacy path: three lanes whose intake is shaped here rather than in the lane."""
     if channel == "email":
         sender = pick(payload, "from", "sender")
         body = pick(payload, "text", "html", "body")
@@ -43,13 +74,10 @@ def normalize(channel, payload):
         sender = (message.get("sender") or {}).get("id")
         body = message.get("text") or pick(payload, "body", "text")
         subject = None
-    elif channel == "whatsapp":
+    else:
         sender = pick(payload, "from", "chatId", "author")
         body = pick(payload, "body", "text")
         subject = None
-    else:
-        event = payload.get("event", {}) or {}
-        sender, body, subject = event.get("user"), event.get("text"), None
     entry = envelope.envelope(channel, id=pick(payload, "message_id", "id", "guid"),
                               sender=sender, recipient=pick(payload, "to", "chatId"),
                               subject=subject, body=body, at=pick(payload, "date", "timestamp", "at"),
@@ -61,12 +89,10 @@ def normalize(channel, payload):
 
 def verify(channel, raw, headers, env=None):
     if channel == "email":
-        from comms import registry
         return registry._load("email").verify(headers, raw, env)
     if channel == "imessage":
-        from comms import gates as g
         import os
-        return g.v0(raw, headers, (env or os.environ).get("PHOTON_SIGNING_SECRET", ""))
+        return gates.v0(raw, headers, (env or os.environ).get("PHOTON_SIGNING_SECRET", ""))
     if channel == "whatsapp":
         import os
         return gates.waha(raw, headers, (env or os.environ).get("WAHA_HMAC_KEY", ""))
@@ -76,57 +102,96 @@ def verify(channel, raw, headers, env=None):
 
 def make_handler(path=None, env=None):
     class Handler(BaseHTTPRequestHandler):
-        def _reply(self, status, body):
+        def _reply(self, status, body=None):
             self.send_response(status)
-            self.send_header("Content-Type", "application/json")
+            if body is not None:
+                self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps(body).encode())
+            if body is not None:
+                self.wfile.write(json.dumps(body).encode())
+
+        def _plain(self, status, text):
+            self.send_response(status)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            self.wfile.write(str(text).encode())
+
+        def _store(self, entry, lane):
+            known = cardbook.resolve(cardbook.load(env), entry["channel"], entry["sender"] or "")
+            if known.get("card"):
+                entry["card"] = known["card"]
+            stored, reason = number.inbox().append(entry, path)
+            return {"stored": stored, "reason": reason, "lane": lane}
+
+        def _lane(self, module, raw, headers, parsed, segments):
+            """hand the post to the lane, which is the only verifier this branch has for it."""
+            params = inspect.signature(module.handle).parameters
+            extra = {}
+            if "path" in params:
+                # viber's contract: the path secret is the segment after the route, so that is what it gets
+                extra["path"] = "/".join(segments[1:])
+            if "query" in params:
+                extra["query"] = _query(parsed)
+            return module.handle(raw, headers, env, **extra)
 
         def do_POST(self):
-            route = self.path.rstrip("/").lstrip("/") or "email"
+            parsed = urlparse(self.path)
+            segments = [s for s in parsed.path.split("/") if s]
+            route = segments[0] if segments else "email"
+            channel = ALIASES.get(route, route)
             # the body is drained before any routing decision. answering with unread bytes still in the socket
             # makes the kernel reset the connection, and the sender sees a broken pipe instead of the 404 it
             # was just given, then retries. a wrong path is a cheap answer, a reset is an expensive one.
             length = int(self.headers.get("Content-Length") or 0)
             raw = (self.rfile.read(length) if length else b"{}").decode("utf-8", "replace")
-            channel = ROUTES.get(route)
-            if not channel:
-                self._reply(404, {"error": f"no such lane: {route}"})
-                return
             headers = {k.lower(): v for k, v in self.headers.items()}
-            if channel == "telegram":
-                # telegram's lane owns its own header gate, whitelist and group refusal
-                from comms import registry
-                answer = registry._load("telegram").handle(raw, headers, env)
-                if answer["status"] == 200:
-                    entry = answer["body"]["envelope"]
-                    known = cardbook.resolve(cardbook.load(env), entry["channel"], entry["sender"])
-                    if known.get("card"):
-                        entry["card"] = known["card"]
-                    stored, reason = number.inbox().append(entry, path)
-                    self._reply(200, {"stored": stored, "reason": reason, "lane": channel})
+            lanes = webhooks()
+            if channel in lanes:
+                answer = self._lane(lanes[channel], raw, headers, parsed, segments)
+                status = int(answer.get("status") or 200)
+                entry = answer.get("envelope") or (answer.get("body") or {}).get("envelope")
+                if status == 204:
+                    # the ack carries no body, and the message it acknowledged is still stored
+                    if entry:
+                        self._store(entry, channel)
+                    self._reply(204)
                     return
-                self._reply(answer["status"], answer["body"])
+                if entry:
+                    self._reply(status, self._store(entry, channel))
+                    return
+                self._reply(status, answer.get("body") or {})
                 return
-            ok, why = verify(channel, raw, headers, env)
-            if not ok:
-                self._reply(401, {"rejected": why})
+            if channel in LEGACY:
+                ok, why = verify(channel, raw, headers, env)
+                if not ok:
+                    self._reply(401, {"rejected": why})
+                    return
+                try:
+                    payload = json.loads(raw)
+                except ValueError:
+                    payload = {"unparsed": raw}
+                entry = normalize(channel, payload)
+                self._reply(200, self._store(entry, channel))
                 return
-            try:
-                payload = json.loads(raw)
-            except ValueError:
-                payload = {"unparsed": raw}
-            entry = normalize(channel, payload)
-            known = cardbook.resolve(cardbook.load(env), entry["channel"], entry["sender"] or "")
-            if known.get("card"):
-                entry["card"] = known["card"]
-            stored, reason = number.inbox().append(entry, path)
-            self._reply(200 if stored or reason == "duplicate" else 500,
-                        {"stored": stored, "reason": reason, "lane": channel})
+            self._reply(404, {"error": f"no such lane: {route}", "routes": routes()})
 
         def do_GET(self):
-            from comms import registry
-            self._reply(200, {"lanes": registry.states(env)})
+            parsed = urlparse(self.path)
+            segments = [s for s in parsed.path.split("/") if s]
+            channel = ALIASES.get(segments[0], segments[0]) if segments else ""
+            module = webhooks().get(channel)
+            if module is not None and callable(getattr(module, "verify_url", None)):
+                # wecom will not save a callback url until the challenge comes back in plaintext
+                q = _query(parsed)
+                said = module.verify_url(q.get("token"), q.get("msg_signature"), q.get("timestamp"),
+                                         q.get("nonce"), q.get("echostr"), env)
+                if said.get("status") == 200:
+                    self._plain(200, said.get("plain") or "")
+                    return
+                self._reply(said.get("status") or 400, said.get("body") or {})
+                return
+            self._reply(200, {"lanes": registry.states(env), "webhooks": sorted(webhooks()),
+                              "legacy": sorted(LEGACY)})
 
         def log_message(self, *a):
             pass

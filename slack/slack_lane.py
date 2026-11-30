@@ -10,13 +10,51 @@ LANE = {
     "relay": "chat.postMessage with a bot token",
     "gate": ("SLACK_SIGNING_SECRET",),
     "state": "built",
-    "evidence": "url verification is answered first, and the suite drives the challenge and a stale signature; no real event has arrived",
+    "evidence": "url verification is answered first, an event callback becomes one envelope, and the suite drives both through the catcher; no real event has arrived",
 }
 
 
 def verify(raw_body, headers, env=None):
     env = env if env is not None else os.environ
     return gates.slack(raw_body, headers, env.get("SLACK_SIGNING_SECRET", ""))
+
+
+def normalize(payload):
+    """one slack event -> the umbrella's envelope, or a refusal that says what it is instead."""
+    if not isinstance(payload, dict):
+        return {"ok": False, "why": "not an object"}
+    if payload.get("type") != "event_callback":
+        return {"ok": False, "why": f"{payload.get('type') or 'no type'} is not an event callback"}
+    event = payload.get("event") or {}
+    kind = event.get("type")
+    if kind != "message" or event.get("subtype"):
+        said = kind or "no event"
+        if event.get("subtype"):
+            said += f" {event['subtype']}"
+        return {"ok": False, "why": f"{said} is intake too, just not a message"}
+    if event.get("bot_id"):
+        return {"ok": False, "why": "a bot's own message: answering one is how a loop starts"}
+    text = event.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return {"ok": False, "why": "a message with no text: an upload, a reaction or a join"}
+    stamp = event.get("ts") or payload.get("event_time") or 0
+    try:
+        at = int(float(stamp))
+    except (TypeError, ValueError):
+        at = 0
+    return {"ok": True, "envelope": {
+        "id": f"slack-{payload.get('event_id') or stamp}",
+        "channel": "slack",
+        "direction": "in",
+        "sender": event.get("user"),
+        "recipient": event.get("channel"),
+        "subject": None,
+        "body": text.strip(),
+        "at": at,
+        "thread": event.get("channel"),
+        "reply_to": event.get("thread_ts"),
+        "raw": payload,
+    }}
 
 
 def handle(raw_body, headers, env=None):
@@ -29,7 +67,15 @@ def handle(raw_body, headers, env=None):
         import json, re
         challenge = re.search(r'"challenge"\s*:\s*"([^"]*)"', raw_body)
         return {"status": 200, "body": {"challenge": challenge.group(1) if challenge else ""}}
-    return {"status": 200, "body": {"ok": True}}
+    try:
+        import json
+        payload = json.loads(raw_body or "{}")
+    except ValueError:
+        return {"status": 400, "body": {"error": "not json"}}
+    shaped = normalize(payload)
+    if not shaped["ok"]:
+        return {"status": 200, "body": {"ok": True, "means": shaped["why"]}}
+    return {"status": 200, "body": {"ok": True, "envelope": shaped["envelope"]}}
 
 
 def reply_plan(channel, text, env=None):
