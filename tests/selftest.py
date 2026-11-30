@@ -29,7 +29,7 @@ import urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from comms import cards as cardbook
-from comms import catcher, envelope, exports, gates, receipts, registry
+from comms import catcher, envelope, exports, gates, queue, receipts, registry
 from comms import cli as comms_cli
 from comms.recognica import cards as recognica_cards, roles as recognica_roles
 
@@ -2128,6 +2128,110 @@ class TestSignupKnowsEveryLane(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(said["known"])
         self.assertIn("partnership", said["cheaper_path"])
+
+class TestTheInboxCannotSayWhatIsLeft(unittest.TestCase):
+    """the inbox only grows, so "what is owed an answer" needs a ledger of decisions beside it."""
+
+    def setUp(self):
+        import unittest.mock as mock
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = pathlib.Path(self.tmp.name) / "handled.jsonl"
+        self.env = mock.patch.dict(os.environ, {"HEYPHONY_HANDLED": str(self.path)})
+        self.env.start()
+        self.rows = [
+            {"id": "1", "channel": "line", "sender": "u1", "at": 1000},
+            {"id": "2", "channel": "line", "sender": "u2", "at": 1600},
+            {"id": "1", "channel": "viber", "sender": "u3", "at": 900},
+        ]
+
+    def tearDown(self):
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def test_a_marked_message_stops_being_owed(self):
+        queue.mark(self.rows[0], "replied", now=2000)
+        waiting = queue.pending(self.rows, now=2100)
+        self.assertEqual([(r["channel"], r["id"]) for r in waiting], [("viber", "1"), ("line", "2")])
+
+    def test_the_same_id_on_two_lanes_is_two_messages(self):
+        queue.mark(self.rows[0], "replied", now=2000)
+        self.assertEqual(len(queue.pending(self.rows, now=2100)), 2)
+        queue.mark(self.rows[2], "ignored", now=2000)
+        self.assertEqual([r["channel"] for r in queue.pending(self.rows, now=2100)], ["line"])
+
+    def test_the_longest_wait_is_first(self):
+        waiting = queue.pending(self.rows, now=2000)
+        self.assertEqual([r["waiting_seconds"] for r in waiting], [1100, 1000, 400])
+        self.assertEqual(waiting[0]["channel"], "viber")
+
+    def test_marking_the_same_way_twice_writes_nothing_and_says_already(self):
+        first = queue.mark(self.rows[1], "replied", now=2000)
+        second = queue.mark(self.rows[1], "replied", now=2100)
+        self.assertTrue(first["ok"])
+        self.assertTrue(second["already"])
+        self.assertEqual(len(self.path.read_text().splitlines()), 1)
+
+    def test_a_change_of_mind_is_a_second_row_and_the_newest_wins(self):
+        queue.mark(self.rows[1], "delegated", now=2000)
+        queue.mark(self.rows[1], "replied", now=2200)
+        rows = queue.read()
+        self.assertEqual([r["action"] for r in rows], ["delegated", "replied"])
+        self.assertEqual(queue.handled(rows)["line:2"]["action"], "replied")
+        self.assertEqual(queue.pending(self.rows, now=2300)[0]["id"], "1")
+
+    def test_a_word_that_is_not_an_action_is_refused_and_nothing_is_written(self):
+        said = queue.mark(self.rows[0], "done")
+        self.assertFalse(said["ok"])
+        self.assertEqual(said["actions"], ["replied", "ignored", "delegated"])
+        self.assertFalse(self.path.exists())
+
+    def test_a_mark_without_a_lane_is_refused_because_ids_collide(self):
+        said = queue.mark({"id": "1"}, "replied")
+        self.assertFalse(said["ok"])
+        self.assertIn("same message number", said["why"])
+
+    def test_the_summary_is_the_question_the_inbox_cannot_answer(self):
+        queue.mark(self.rows[1], "replied", now=2000)
+        said = queue.summary(self.rows, now=2200)
+        self.assertEqual(said["arrived"], 3)
+        self.assertEqual(said["pending"], 2)
+        self.assertEqual(said["by_lane"], {"line": 1, "viber": 1})
+        self.assertEqual(said["lanes_never_marked"], ["viber"])
+        self.assertEqual(said["oldest"], 1300)
+
+    def test_a_torn_line_is_not_a_decision(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text('{"key": "line:1", "lane": "line", "id": "1", "action": "replied"}\n{"key": "li\n')
+        self.assertEqual(len(queue.read()), 1)
+        self.assertEqual([r["id"] for r in queue.pending(self.rows, now=2000)], ["1", "2"])
+
+    def test_a_row_for_a_message_that_is_gone_changes_nothing(self):
+        queue.mark({"id": "999", "channel": "line"}, "ignored")
+        self.assertEqual(queue.summary(self.rows, now=2000)["pending"], 3)
+
+    def test_a_dry_run_marks_nothing_and_a_failed_send_stays_owed(self):
+        dry = queue.record_reply(self.rows[0], None)
+        self.assertFalse(dry["ok"])
+        self.assertIn("nothing was sent", dry["why"], "a dry run and a failed send are different events")
+        failed = queue.record_reply(self.rows[0], {"ok": False, "why": "401"})
+        self.assertFalse(failed["ok"])
+        self.assertIn("401", failed["why"], "the carrier's own reason is what makes the retry sensible")
+        self.assertEqual(len(queue.pending(self.rows, now=2000)), 3)
+        said = queue.record_reply(self.rows[0], {"ok": True, "status": 200})
+        self.assertTrue(said["ok"])
+        self.assertEqual(said["action"], "replied")
+        self.assertEqual(len(queue.pending(self.rows, now=2000)), 2)
+
+    def test_the_command_refuses_a_mark_with_no_lane_and_takes_one_with_it(self):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = comms_cli.main(["queue", "--mark", "1", "--as", "replied"])
+        self.assertEqual(code, 2)
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = comms_cli.main(["queue", "--mark", "1", "--as", "replied", "--lane", "line"])
+        self.assertEqual(code, 0)
+        self.assertTrue(json.loads(buffer.getvalue())["ok"])
 
 
 if __name__ == "__main__":

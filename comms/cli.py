@@ -218,8 +218,34 @@ def cmd_reply(args):
     said = mouth.reply_to(entry, text=args.text, token=args.token or "")
     if args.live and said.get("sendable"):
         said = {**said, "delivery": mouth.deliver(said)}
+        # a reply that left is the one decision that marks itself, so the short list stays short without
+        # anybody remembering to run a second command after every answer.
+        from comms import queue
+        said = {**said, "queue": queue.record_reply(entry, said.get("delivery"))}
     _out(said)
     return 0 if said.get("sendable") else 1
+
+
+def cmd_queue(args):
+    """the inbox says what arrived; this says what still wants an answer, and takes a decision on one."""
+    from comms import number, queue
+    if args.mark:
+        said = queue.mark({"id": args.mark, "channel": args.lane}, args.as_, note=args.note)
+        _out(said)
+        return 0 if said.get("ok") else 2
+    try:
+        rows = number.inbox().read(since_days=args.since)
+    except ImportError as exc:
+        _out({"pending": 0, "why": str(exc), "ledger": str(queue.ledger())})
+        return 1
+    if args.summary:
+        _out(queue.summary(rows))
+        return 0
+    waiting = queue.pending(rows, lane=args.lane)
+    _out({"pending": waiting, "count": len(waiting), "ledger": str(queue.ledger()),
+          "means": "a message is owed until a row names it: mark one replied, ignored or delegated, and the "
+                   "inbox keeps growing while this stays the short list"})
+    return 0
 
 
 def cmd_replies(args):
@@ -319,6 +345,14 @@ def build_parser():
     ry.add_argument("--token", default=None)
     ry.add_argument("--live", action="store_true")
     ry.set_defaults(func=cmd_reply)
+    q = sub.add_parser("queue", help="what is still owed an answer, and the decision on one message")
+    q.add_argument("--lane")
+    q.add_argument("--since", type=float)
+    q.add_argument("--summary", action="store_true", help="counts by lane and the longest wait")
+    q.add_argument("--mark", help="the stored message id to mark")
+    q.add_argument("--as", dest="as_", help="replied, ignored or delegated")
+    q.add_argument("--note", default="")
+    q.set_defaults(func=cmd_queue)
     rp = sub.add_parser("replies", help="the outbox: replies that had to leave after an ack")
     rp.add_argument("--lane")
     rp.add_argument("--send", action="store_true")

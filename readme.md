@@ -32,9 +32,26 @@ two of those are not webhooks and the difference is worth keeping straight. the 
 
 ## what actually runs here
 
-`bin/comms` is the one command, and it is deliberately a shim over `python3 -m comms.cli` so the module is the thing you can read. it answers `setup` (the plan per lane, in lane order, with the gate each one needs), `status` (every lane and whether it is open), `verify` and `receipts` (how a lane leaves `built`), `inbox` (what arrived, from the number's own inbox), `serve` (the catcher), `card` and `recognica` (the contact book), `say`, `reply` and `mouths` (the outbound half), and `doctor` (the reason beside the rung: which gate variables are set, which are missing, and which lane is one export from opening, non-zero when a gate is half set). the lane-specific verbs hang off the same command rather than spawning nine binaries: `join` and `audio` for meetings, `watch` for the monitoring lanes, `go-live` for the one lane that publishes, `signal` for the linked device, `signup` for what an account needs before it will answer.
+`bin/comms` is the one command, and it is deliberately a shim over `python3 -m comms.cli` so the module is the thing you can read. it answers `setup` (the plan per lane, in lane order, with the gate each one needs), `status` (every lane and whether it is open), `verify` and `receipts` (how a lane leaves `built`), `inbox` (what arrived, from the number's own inbox), `serve` (the catcher), `card` and `recognica` (the contact book), `say`, `reply`, `replies` and `mouths` (the outbound half), `queue` (what is still owed an answer, and the decision on one message), and `doctor` (the reason beside the rung: which gate variables are set, which are missing, and which lane is one export from opening, non-zero when a gate is half set). the lane-specific verbs hang off the same command rather than spawning nine binaries: `join` and `audio` for meetings, `watch` for the monitoring lanes, `go-live` for the one lane that publishes, `signal` for the linked device, `signup` for what an account needs before it will answer.
 
 the modules are the ideas: `envelope.py` is the one shape and the refusal list, `gates.py` is the three signature schemes, `registry.py` finds folders instead of reading a list, `catcher.py` is the http routes and the store, `cards.py` is this repo's front door to the contact book, `signup.py` is what a carrier wants before it will talk, and `audio.py` is the microphone story per room.
+
+### the inbox grows, the short list does not
+
+the inbox is the number's and it only grows, so "what arrived" is easy and "what is left" is not: the second
+read sees everything the first did, and nothing in this tree ever marked a message dealt with. `comms/queue.py`
+is that missing state, and it lives here rather than in the inbox because writing to the number's record to say
+"seen" would be pretending to be the carrier.
+
+a mark is one of three words, `replied`, `ignored` or `delegated`, keyed by the carrier's own id plus the lane,
+because two carriers can number their messages the same way. `comms queue` prints what has no mark, longest
+wait first; `--summary` counts it by lane and names the lanes with messages and no decision on any of them;
+`--mark <id> --lane <lane> --as <word>` takes one. marking the same way twice answers `already` and writes
+nothing, while a change of mind writes a second row, so the history of what was thought and when survives.
+a reply that actually left marks itself, and a dry run marks nothing.
+
+the limit is the same one the outbox carries: a local file on one host, so two agents on two machines keep two
+ledgers and the inbox they share is the only thing that agrees.
 
 ### a route is a folder, not a row
 

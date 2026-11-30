@@ -81,7 +81,7 @@ so the command that tells the two apart is `bin/comms doctor`. it accounts for t
 names what each lane is still missing, points at the lane nearest to opening, and exits non-zero when a gate is
 half set, because that is a misconfiguration rather than a state.
 
-`bin/comms serve --port 8098` catches the webhook lanes and stores every message as one envelope in the shared inbox. `bin/comms join --platform zoom --meeting N`, `bin/comms signal --path link-device`, `bin/comms go-live --platform twitch` return the plan for their lane instead of performing it, which is the point: an agent reads the plan, a person keeps the last press.
+`bin/comms serve --port 8098` catches the webhook lanes and stores every message as one envelope in the shared inbox, and `bin/comms queue` answers the question the inbox cannot: what arrived and has no mark yet, longest wait first, with `--summary` for counts per lane and `--mark <id> --lane <lane> --as replied|ignored|delegated` to take a decision. `bin/comms join --platform zoom --meeting N`, `bin/comms signal --path link-device`, `bin/comms go-live --platform twitch` return the plan for their lane instead of performing it, which is the point: an agent reads the plan, a person keeps the last press.
 
 ## the rules, which are not optional
 
