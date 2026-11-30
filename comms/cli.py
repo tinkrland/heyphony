@@ -237,10 +237,12 @@ def cmd_replies(args):
                       "expired": sum(1 for row in held if row.get("expired")),
                       "waiting_for": sorted({(row.get("plan") or {}).get("target")
                                              for row in held if (row.get("plan") or {}).get("target")}),
+                      "owed": replies.owed(name),
                       "rows": held if args.all else []}
     _out({"queues": rows, "folder": str(replies.folder()),
-          "means": "a lane queues a reply when its ack cannot carry the answer, with the token, its deadline and "
-                   "who it is for; a dead token is dropped, not sent late; --send --text lets the lane build the call"})
+          "means": "a lane queues a reply when its ack cannot carry the answer, with the token, its deadline, who "
+                   "it is for and the message it answers; a dead token is dropped, not sent late; --send --text "
+                   "lets the lane build the call, and owed lists the questions still waiting for words"})
     return 0
 
 

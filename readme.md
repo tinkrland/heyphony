@@ -150,6 +150,11 @@ left. `waiting_for` names the people the queue owes an answer to, and `--send` e
 needs words, so a script notices a reply it has not written instead of reporting success for a queue that did
 not empty.
 
+a row names the message it answers as well as the person: the id, the words they sent and when. the answer is
+written later by somebody who was not there when it arrived, and an answer written without the question is a
+guess. `owed` lists those rows with their question, so `bin/comms replies` says "buk asked is the shop open"
+rather than "one reply pending", and a row that already carries its url is a request and is owed nothing.
+
 ## the two rules every lane inherits
 
 ### unset means closed

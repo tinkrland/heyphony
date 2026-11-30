@@ -17,12 +17,19 @@ def folder(env=None):
     return Path(env.get("HEYPHONY_REPLIES") or (Path.home() / ".local" / "share" / "telephony" / "replies"))
 
 
-def queue(lane, plan, env=None):
-    """append a reply that has to leave after the ack, and name where it went."""
+def queue(lane, plan, env=None, message=None):
+    """append a reply that has to leave after the ack, and name where it went.
+
+    the row carries the message it answers as well as the token, because the words are written later by somebody
+    who was not there when it arrived: a queue that names only the person makes every answer a dig through the
+    inbox, and an answer written without the question is a guess.
+    """
     where = folder(env)
     where.mkdir(parents=True, exist_ok=True)
     path = where / f"{lane}.jsonl"
     row = {"lane": lane, "queued_at": int(time.time()), "plan": plan}
+    if message:
+        row["message"] = {"id": message.get("id"), "body": message.get("body"), "at": message.get("at")}
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(row, sort_keys=True) + "\n")
     return {"queued": True, "lane": lane, "file": str(path)}
@@ -52,6 +59,23 @@ def pending(lane, env=None, now=None):
 def live(lane, env=None, now=None):
     """only the rows whose token is still good, in the order they arrived."""
     return [row for row in pending(lane, env=env, now=now) if not row.get("expired")]
+
+
+def asked(row):
+    """one row as the thing a person has to answer: who, what they said, and the message to point a reply at."""
+    said = row.get("message") or {}
+    plan = row.get("plan") or {}
+    return {"id": said.get("id"), "target": plan.get("target"), "question": said.get("body"),
+            "at": said.get("at"), "queued_at": row.get("queued_at")}
+
+
+def owed(lane, env=None, now=None):
+    """the live rows that still need words, each naming the message it answers.
+
+    a row that already carries a url is a request and needs nothing from a human, so it is not owed anything.
+    """
+    return [asked(row) for row in live(lane, env=env, now=now)
+            if not (row.get("plan") or {}).get("url")]
 
 
 def lanes(env=None):
@@ -137,6 +161,8 @@ def drain(lane, env=None, now=None, send=None, text=None):
         if row.get("expired"):
             expired += 1
             results.append({"queued_at": row.get("queued_at"), "target": (row.get("plan") or {}).get("target"),
+                            "message_id": (row.get("message") or {}).get("id"),
+                            "question": (row.get("message") or {}).get("body"),
                             "sent": False, "expired": True,
                             "why": "the token died while it waited, so it is dropped rather than sent late"})
             continue
@@ -149,19 +175,24 @@ def drain(lane, env=None, now=None, send=None, text=None):
             else:
                 failed += 1
                 keep.append(row)
-            results.append({"queued_at": row.get("queued_at"), "target": plan.get("target"), "sent": False,
-                            "needs_text": bool(made.get("needs_text")), "why": made.get("why")})
+            results.append({"queued_at": row.get("queued_at"), "target": plan.get("target"),
+                            "message_id": (row.get("message") or {}).get("id"),
+                            "question": (row.get("message") or {}).get("body"),
+                            "sent": False, "needs_text": bool(made.get("needs_text")), "why": made.get("why")})
             continue
         said = send(made["request"]) or {}
         if said.get("sent"):
             sent += 1
-            results.append({"queued_at": row.get("queued_at"), "target": plan.get("target"), "sent": True,
+            results.append({"queued_at": row.get("queued_at"), "target": plan.get("target"),
+                            "message_id": (row.get("message") or {}).get("id"), "sent": True,
                             "status": said.get("status")})
         else:
             failed += 1
             keep.append(row)
-            results.append({"queued_at": row.get("queued_at"), "target": plan.get("target"), "sent": False,
-                            "why": said.get("why")})
+            results.append({"queued_at": row.get("queued_at"), "target": plan.get("target"),
+                            "message_id": (row.get("message") or {}).get("id"),
+                            "question": (row.get("message") or {}).get("body"),
+                            "sent": False, "why": said.get("why")})
     kept = rewrite(lane, keep, env=env)
     return {"lane": lane, "sent": sent, "expired": expired, "failed": failed, "needs_text": needs_text,
             "kept": kept["kept"], "results": results,

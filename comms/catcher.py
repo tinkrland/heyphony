@@ -154,7 +154,10 @@ def make_handler(path=None, env=None):
                     # so the answer is queued while its token is alive and a sender picks it up after.
                     target = (answer.get("envelope") or {}).get("sender")
                     try:
-                        replies.queue(channel, {**plan, "target": target}, env)
+                        # the row names the message as well as the token: the answer is written later, by
+                        # somebody who needs to know what was asked, not only who asked it.
+                        replies.queue(channel, {**plan, "target": target}, env,
+                                      message=answer.get("envelope"))
                     except OSError:
                         pass  # a full disk must not become a missed ack: the carrier would retry a message we hold
                 status = int(answer.get("status") or 200)

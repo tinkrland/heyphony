@@ -1633,6 +1633,88 @@ class TestTheOutboxSendsWhatTheAckCouldNot(unittest.TestCase):
                 "url": "https://kapi.kakao.com/v1/bot/callback", "method": "POST",
                 "headers": {"X-Bot-Callback-Token": token}, "body": {"skillResponse": {}}}
 
+    def test_a_queued_reply_names_the_message_it_answers(self):
+        """the words are written later by somebody who was not there, so the row carries the question."""
+        self.replies.queue("kakaotalk", self._plan(), env=self.env,
+                           message={"id": "m-1", "body": "where is my order", "at": 1781006400})
+        row = self.replies.pending("kakaotalk", env=self.env)[0]
+        self.assertEqual(row["message"]["id"], "m-1")
+        self.assertEqual(row["message"]["body"], "where is my order")
+        said = self.replies.asked(row)
+        self.assertEqual(said["question"], "where is my order")
+        self.assertEqual(said["target"], None, "this row never named a person, and the ask does not invent one")
+
+    def test_owed_lists_the_questions_still_waiting_for_words(self):
+        token_only = {k: v for k, v in self._plan().items() if k != "url"}
+        token_only["target"] = "buk"
+        self.replies.queue("kakaotalk", token_only, env=self.env,
+                           message={"id": "m-2", "body": "are you open", "at": 1781006400})
+        owed = self.replies.owed("kakaotalk", env=self.env)
+        self.assertEqual(len(owed), 1)
+        self.assertEqual(owed[0]["question"], "are you open")
+        self.assertEqual(owed[0]["target"], "buk")
+        self.assertEqual(owed[0]["id"], "m-2")
+
+    def test_a_row_that_is_already_a_request_is_owed_nothing(self):
+        """a plan carrying its url is a request, so no human has to write anything for it."""
+        self.replies.queue("kakaotalk", self._plan(), env=self.env,
+                           message={"id": "m-3", "body": "hi", "at": 1781006400})
+        self.assertEqual(self.replies.owed("kakaotalk", env=self.env), [])
+
+    def test_an_expired_row_is_not_owed_words(self):
+        token_only = {k: v for k, v in self._plan(event_at=int(time.time()) - 400).items() if k != "url"}
+        self.replies.queue("kakaotalk", token_only, env=self.env,
+                           message={"id": "m-4", "body": "late", "at": int(time.time()) - 400})
+        self.assertEqual(self.replies.owed("kakaotalk", env=self.env), [])
+        self.assertEqual(len(self.replies.pending("kakaotalk", env=self.env)), 1)
+
+    def test_drain_says_which_message_still_needs_words(self):
+        token_only = {k: v for k, v in self._plan().items() if k != "url"}
+        self.replies.queue("kakaotalk", token_only, env=self.env,
+                           message={"id": "m-5", "body": "hello?", "at": int(time.time())})
+        said = self.replies.drain("kakaotalk", env=self.env, send=lambda plan: {"sent": True})
+        self.assertEqual(said["needs_text"], 1)
+        self.assertEqual(said["results"][0]["message_id"], "m-5")
+        self.assertEqual(said["results"][0]["question"], "hello?")
+
+    def test_a_row_queued_without_a_message_still_lists(self):
+        """older rows on disk carry a token and a target and nothing else, and they must not crash the ask."""
+        self.replies.queue("kakaotalk", self._plan(), env=self.env)
+        owed = self.replies.owed("kakaotalk", env=self.env)
+        self.assertEqual(owed, [])
+        self.assertEqual(self.replies.asked({"plan": {"target": "x"}})["question"], None)
+
+    def test_the_catcher_queues_the_message_it_acknowledged(self):
+        env = {"KAKAO_BOT_TOKEN": "t", "KAKAO_WEBHOOK_SECRET": "s", "HEYPHONY_REPLIES": self.here}
+        base, stored = self.serve(env)
+        body = json.dumps({"op": 0, "t": "MESSAGE_CREATE",
+                           "d": {"id": 7, "content": "is the shop open", "isChannelChatroom": False,
+                                 "botGroupKey": "bgk", "botUserKey": "buk",
+                                 "timestamp": "2026-06-09T12:34:56.789Z", "callbackToken": "cb_x"}})
+        import urllib.request
+        request = urllib.request.Request(f"{base}/kakaotalk", data=body.encode(), method="POST",
+                                         headers={"X-Kakao-Webhook-Secret": "s"})
+        with urllib.request.urlopen(request, timeout=5) as answer:
+            status = answer.status
+            self.assertEqual(answer.read(), b"", "a 204 carries nothing, not even an envelope")
+        self.assertEqual(status, 204)
+        self.assertEqual(len(stored), 1, "the acknowledged message is still stored")
+        row = self.replies.pending("kakaotalk", env=env)[0]
+        self.assertEqual(row["message"]["body"], "is the shop open")
+        self.assertEqual(row["plan"]["target"], stored[0]["sender"])
+
+    def test_the_listing_hands_the_questions_over(self):
+        token_only = {k: v for k, v in self._plan().items() if k != "url"}
+        token_only["target"] = "buk"
+        self.replies.queue("kakaotalk", token_only, env=self.env,
+                           message={"id": "m-6", "body": "when", "at": int(time.time())})
+        buffer = io.StringIO()
+        with unittest.mock.patch.dict(os.environ, {"HEYPHONY_REPLIES": self.here}, clear=False):
+            with contextlib.redirect_stdout(buffer):
+                comms_cli.main(["replies"])
+        said = json.loads(buffer.getvalue())
+        self.assertEqual(said["queues"]["kakaotalk"]["owed"][0]["question"], "when")
+
     def test_a_queued_plan_is_on_disk_and_comes_back_alive(self):
         said = self.replies.queue("kakaotalk", self._plan(), env=self.env)
         self.assertTrue(said["queued"])
