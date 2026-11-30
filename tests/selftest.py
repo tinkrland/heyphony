@@ -700,6 +700,15 @@ class TestTheCatcherCatchesEveryWebhookLane(unittest.TestCase):
         self.assertIn("kakaotalk", body["routes"])
         self.assertIn("line", body["routes"])
 
+    def test_the_mail_alias_still_reaches_the_email_lane(self):
+        """a url registered with /mail before lanes had folders has to keep answering after the change."""
+        self.assertIn("mail", catcher.routes())
+        base, stored = self.serve({})
+        status, body = self.post(f"{base}/mail", "{}")
+        self.assertEqual(status, 401, "the alias reaches the email lane, which is closed with no secret")
+        self.assertIn("lane closed", body["rejected"])
+        self.assertEqual(stored, [])
+
     def test_the_root_get_names_the_webhooks_and_the_legacy_three(self):
         base, _ = self.serve({})
         with urllib.request.urlopen(f"{base}/", timeout=5) as answer:
