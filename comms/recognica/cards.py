@@ -24,18 +24,30 @@ an unknown sender is not a card yet. intake stores the message; nothing about a 
 are somebody we already know.
 a card is state, not a secret, so it lives where the lane lives: on the host, out of the burn lane.
 """
+import functools
 import json
 import os
 import pathlib
 import re
 import time
 
-CHANNELS = ("email", "phone", "sms", "imessage", "telegram", "slack", "discord", "whatsapp", "signal")
+# the number's own rails. every carrier is a channel as well, and that list comes from the tree rather than
+# from a tuple here: this was nine names typed once, so a handle on line or viber linked and then never
+# matched in the digest, which is the worst shape of wrong because nothing said so.
+NUMBER_RAILS = ("phone", "sms")
+
+
+@functools.lru_cache(maxsize=1)
+def channels():
+    """every lane the tree carries, plus the number's rails: a new lane is linkable the day its folder lands."""
+    from comms import registry
+    return tuple(sorted(set(registry.lanes()) | set(NUMBER_RAILS)))
 
 REFUSED = {
     "silent-merge": "two cards with the same handle is impersonation with extra steps; merge needs its name typed",
     "stranger-card": "an unknown sender is stored, not stitched: being messaged does not make somebody known",
     "group-card": "a group is a room, not a person, so it does not get a card",
+    "no-such-lane": "a handle on a lane that does not exist links and never matches, so the channel has to be one the tree carries",
 }
 
 
@@ -76,6 +88,9 @@ def new(name, handles=None, note="", now=None, kind=KIND_HUMAN, role=ROLE_CONTAC
             "kind": kind, "role": role if kind == KIND_HUMAN else None,
             "created_at": now if now is not None else int(time.time())}
     for channel, values in (handles or {}).items():
+        channel = str(channel).strip().lower()
+        if channel not in channels():
+            raise ValueError(f"no such lane: {channel!r}; known are {', '.join(channels())}")
         for value in ([values] if isinstance(values, str) else values):
             card["handles"].setdefault(channel, []).append(canonical(channel, value))
     return card
@@ -95,6 +110,10 @@ def link(cards, card_id, channel, handle):
     card = next((c for c in cards if c["id"] == card_id), None)
     if card is None:
         return cards, {"linked": False, "why": f"no card {card_id!r}"}
+    channel = str(channel or "").strip().lower()
+    if channel not in channels():
+        return cards, {"linked": False, "why": "no-such-lane", "detail": REFUSED["no-such-lane"],
+                       "known": list(channels())}
     want = canonical(channel, handle)
     held = owner_of(cards, channel, want)
     if held is not None:
@@ -150,6 +169,7 @@ def digest(cards, card_id, events, limit=12, preview=88):
     if card is None:
         return {"card": None, "why": f"no card {card_id!r}"}
     handles = card.get("handles", {})
+    known = channels()
     mine = []
     for event in events:
         channel = event.get("channel", "")
@@ -159,7 +179,7 @@ def digest(cards, card_id, events, limit=12, preview=88):
         if channel in ("phone", "sms"):
             possibles |= set(handles.get("phone", [])) | set(handles.get("sms", []))
         try:
-            hit = canonical(channel, sender) in possibles if channel in CHANNELS and sender else False
+            hit = canonical(channel, sender) in possibles if channel in known and sender else False
         except ValueError:
             hit = False
         if not hit and thread:

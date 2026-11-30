@@ -2009,5 +2009,61 @@ class TestOneDrainAtATime(unittest.TestCase):
         self.assertIn("twice", page)
 
 
+class TestTheCardKnowsEveryLaneTheTreeCarries(unittest.TestCase):
+    """the channel list used to be nine names typed once, so a line handle linked and never matched."""
+
+    def setUp(self):
+        from comms import registry
+        from comms.recognica import cards
+        self.cards = cards
+        self.registry = registry
+
+    def test_every_lane_is_a_channel_and_the_number_keeps_its_rails(self):
+        want = set(self.registry.folders()) | {"phone", "sms"}
+        self.assertEqual(set(self.cards.channels()), want)
+        for name in ("line", "viber", "wechat", "kakaotalk"):
+            self.assertIn(name, self.cards.channels(), f"{name} is a lane, so it is a channel")
+
+    def test_a_handle_on_a_new_lane_links_and_resolves(self):
+        book = [self.cards.new("ada", {"email": "ada@example.com"})]
+        book, said = self.cards.link(book, "ada", "line", "U4f1")
+        self.assertTrue(said["linked"], said)
+        self.assertEqual(self.cards.resolve(book, "line", "U4f1")["card"], "ada")
+
+    def test_the_digest_counts_a_message_from_a_lane_that_used_to_be_dropped(self):
+        book = [self.cards.new("ada", {"kakaotalk": "buk_ada", "line": "U4f1"})]
+        events = [
+            {"channel": "kakaotalk", "sender": "buk_ada", "body": "is the shop open", "at": 20},
+            {"channel": "line", "sender": "U4f1", "body": "still coming friday", "at": 10},
+            {"channel": "line", "sender": "U_other", "body": "not me", "at": 30},
+        ]
+        said = self.cards.digest(book, "ada", events)
+        self.assertEqual(said["count"], 2, said["recent"])
+        self.assertEqual(said["across"], ["kakaotalk", "line"])
+        self.assertEqual(said["recent"][0]["body"], "is the shop open")
+
+    def test_a_typo_is_refused_rather_than_linked_and_ignored(self):
+        book = [self.cards.new("ada")]
+        book, said = self.cards.link(book, "ada", "telegrm", "U1")
+        self.assertFalse(said["linked"])
+        self.assertEqual(said["why"], "no-such-lane")
+        self.assertIn("telegram", said["known"])
+        self.assertIn("never matches", said["detail"])
+        self.assertEqual(book[0].get("handles", {}), {}, "a refused link must not write anything")
+        with self.assertRaises(ValueError) as caught:
+            self.cards.new("ada", {"telegrm": "U1"})
+        self.assertIn("no such lane", str(caught.exception))
+
+    def test_a_stale_handle_from_an_old_card_file_matches_nothing(self):
+        """a card written before a lane was renamed still sits on disk, and its channel no longer exists."""
+        card = {"id": "ada", "name": "ada", "handles": {"telegrm": ["U1"]}, "kind": "human", "role": "contact"}
+        events = [{"channel": "telegrm", "sender": "U1", "body": "hello", "at": 5}]
+        self.assertEqual(self.cards.digest([card], "ada", events)["count"], 0)
+
+    def test_the_page_says_the_list_is_the_tree(self):
+        page = (ROOT / "readme.md").read_text()
+        self.assertIn("the day its folder lands", page)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -129,6 +129,8 @@ this is the one memory the branch promises, and it is not a shared inbox with a 
 
 a card is one person, every lane they use, and a note. `bin/comms card` links a handle to a card, refuses to link a handle that already belongs to somebody else rather than silently merging two people, and `--digest` prints the last exchange across every lane in one order, which is the paste a human does by hand before they ask "what did sam want". an unknown sender is stored, not stitched: a stranger becomes a card when a human says so.
 
+the list of channels is the tree's list plus the number's rails, so a lane is linkable the day its folder lands and a typo is refused rather than linked and ignored. it used to be nine names typed once, and the cost was silent: a handle on line or viber linked fine and then never appeared in a digest, because the digest asked a list that had never heard of the lane.
+
 the contact book underneath it is `comms/recognica/`, and it keeps three shelves rather than one list, because an owner, a person and another agent are not the same kind of entry: see [comms/recognica/readme.md](comms/recognica/readme.md), with the shelves at `comms/recognica/humans/owner/`, `comms/recognica/humans/people/` and `comms/recognica/agents/`.
 
 ## the ack cannot carry the answer
