@@ -227,17 +227,20 @@ def cmd_replies(args):
     from comms import replies
     names = [args.lane] if args.lane else replies.lanes()
     if args.send:
-        said = [replies.drain(name) for name in names]
+        said = [replies.drain(name, text=args.text) for name in names]
         _out({"drained": said})
-        return 0 if all(row["failed"] == 0 for row in said) else 2
+        return 0 if all(row["failed"] == 0 and row["needs_text"] == 0 for row in said) else 2
     rows = {}
     for name in names:
         held = replies.pending(name)
         rows[name] = {"live": sum(1 for row in held if not row.get("expired")),
                       "expired": sum(1 for row in held if row.get("expired")),
+                      "waiting_for": sorted({(row.get("plan") or {}).get("target")
+                                             for row in held if (row.get("plan") or {}).get("target")}),
                       "rows": held if args.all else []}
     _out({"queues": rows, "folder": str(replies.folder()),
-          "means": "a lane queues a reply when its ack cannot carry the answer; a dead token is dropped, not sent late"})
+          "means": "a lane queues a reply when its ack cannot carry the answer, with the token, its deadline and "
+                   "who it is for; a dead token is dropped, not sent late; --send --text lets the lane build the call"})
     return 0
 
 
@@ -317,6 +320,8 @@ def build_parser():
     rp = sub.add_parser("replies", help="the outbox: replies that had to leave after an ack")
     rp.add_argument("--lane")
     rp.add_argument("--send", action="store_true")
+    rp.add_argument("--text", default=None,
+                    help="the words for a row that holds a token and not a request, so the lane can build one")
     rp.add_argument("--all", action="store_true")
     rp.set_defaults(func=cmd_replies)
     d = sub.add_parser("doctor"); d.set_defaults(func=cmd_doctor)

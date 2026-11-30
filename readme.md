@@ -142,6 +142,14 @@ the rows, `--send` drains. draining sends what is alive, drops what died while i
 was, and keeps anything that failed so a carrier outage is a retry rather than a lost answer. the expired rule
 is the honest one: a reply arriving after its token died is not a reply.
 
+what the catcher queues is a permission rather than a request. at ack time it holds the token, the deadline and
+who the answer is for, and it does not hold the words, because nothing has written them yet. so a row carries
+the target, `--send --text` hands the words over at drain time and the lane builds its own call from them, and
+a row with no event time is refused rather than guessed at, since nobody knows how much of the five minutes is
+left. `waiting_for` names the people the queue owes an answer to, and `--send` exits `2` while a row still
+needs words, so a script notices a reply it has not written instead of reporting success for a queue that did
+not empty.
+
 ## the two rules every lane inherits
 
 ### unset means closed

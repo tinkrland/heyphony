@@ -1686,6 +1686,99 @@ class TestTheOutboxSendsWhatTheAckCouldNot(unittest.TestCase):
         self.assertEqual(len(held), 1)
         self.assertEqual(held[0]["plan"]["callback_token"], "cb")
 
+    def test_a_row_that_holds_only_a_token_waits_for_the_words(self):
+        """the catcher knows the token and the deadline at ack time. it does not know the answer yet."""
+        self.replies.queue("kakaotalk", {"callback_token": "cb", "event_at": int(time.time())}, env=self.env)
+        said = self.replies.drain("kakaotalk", env=dict(self.env, KAKAO_BOT_TOKEN="t"),
+                                  send=lambda plan: self.fail("nothing should be sent without words"))
+        self.assertEqual((said["sent"], said["needs_text"], said["kept"]), (0, 1, 1))
+        self.assertIn("--text", said["results"][0]["why"])
+
+    def test_the_words_arrive_at_drain_time_and_the_lane_builds_the_call(self):
+        now = int(time.time())
+        self.replies.queue("kakaotalk", {"callback_token": "cb", "event_at": now, "target": "buk"}, env=self.env)
+        sent = []
+        said = self.replies.drain("kakaotalk", env=dict(self.env, KAKAO_BOT_TOKEN="t"), now=now + 30,
+                                  text="hello back", send=lambda plan: sent.append(plan) or {"sent": True, "status": 200})
+        self.assertEqual(said["sent"], 1)
+        self.assertEqual(sent[0]["url"], "https://kapi.kakao.com/v1/bot/callback")
+        self.assertEqual(sent[0]["headers"]["X-Bot-Callback-Token"], "cb")
+        self.assertEqual(sent[0]["body"]["skillResponse"]["template"]["outputs"][0]["simpleText"]["text"], "hello back")
+
+    def test_a_token_with_no_event_time_is_refused_rather_than_guessed(self):
+        """without the event time nobody knows how much of the five minutes is left, so it is not sent."""
+        self.replies.queue("kakaotalk", {"callback_token": "cb"}, env=self.env)
+        said = self.replies.drain("kakaotalk", env=dict(self.env, KAKAO_BOT_TOKEN="t"), text="hi",
+                                  send=lambda plan: self.fail("a token of unknown age must not be sent"))
+        self.assertEqual((said["sent"], said["failed"], said["kept"]), (0, 1, 1))
+        self.assertIn("age is unknown", said["results"][0]["why"])
+
+    def test_a_row_that_already_carries_a_request_needs_no_words(self):
+        self.replies.queue("kakaotalk", self._plan(), env=self.env)
+        said = self.replies.drain("kakaotalk", env=self.env, send=lambda plan: {"sent": True, "status": 200})
+        self.assertEqual((said["sent"], said["needs_text"]), (1, 0))
+
+    def test_a_dead_token_is_dropped_before_the_lane_is_asked_for_a_body(self):
+        self.replies.queue("kakaotalk", {"callback_token": "cb", "event_at": int(time.time()) - 400}, env=self.env)
+        said = self.replies.drain("kakaotalk", env=dict(self.env, KAKAO_BOT_TOKEN="t"), text="too late",
+                                  send=lambda plan: self.fail("an expired token must never reach the carrier"))
+        self.assertEqual((said["expired"], said["sent"]), (1, 0))
+
+    def test_the_catcher_queues_where_the_answer_goes_as_well_as_how(self):
+        env = dict(self.env, KAKAO_BOT_TOKEN="t", KAKAO_WEBHOOK_SECRET="s")
+        base, _ = self.serve(env)
+        body = json.dumps({"op": 0, "t": "MESSAGE_CREATE",
+                           "d": {"id": 1, "content": "hello", "isChannelChatroom": False, "botUserKey": "buk",
+                                 "botGroupKey": "bgk", "callbackToken": "cb",
+                                 "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}})
+        request = urllib.request.Request(f"{base}/kakaotalk", data=body.encode(), method="POST",
+                                         headers={"X-Kakao-Webhook-Secret": "s"})
+        with urllib.request.urlopen(request, timeout=5):
+            pass
+        held = self.replies.live("kakaotalk", env=self.env)
+        self.assertEqual(held[0]["plan"]["target"], "buk")
+
+    def test_the_page_says_a_queued_row_is_a_permission_not_a_request(self):
+        page = (ROOT / "readme.md").read_text()
+        self.assertIn("a permission rather than a request", page)
+        self.assertIn("--send --text", page)
+        self.assertIn("waiting_for", page)
+
+    def test_the_listing_names_who_is_owed_an_answer(self):
+        now = int(time.time())
+        self.replies.queue("kakaotalk", {"callback_token": "cb", "event_at": now, "target": "buk"}, env=self.env)
+        self.replies.queue("kakaotalk", {"callback_token": "cb2", "event_at": now, "target": "buk"}, env=self.env)
+        self.replies.queue("kakaotalk", {"callback_token": "cb3", "event_at": now, "target": "other"}, env=self.env)
+        buffer = io.StringIO()
+        with unittest.mock.patch.dict(os.environ, self.env, clear=False), contextlib.redirect_stdout(buffer):
+            code = comms_cli.main(["replies", "--lane", "kakaotalk"])
+        said = json.loads(buffer.getvalue())
+        self.assertEqual(code, 0)
+        self.assertEqual(said["queues"]["kakaotalk"]["waiting_for"], ["buk", "other"])
+        self.assertEqual(said["queues"]["kakaotalk"]["live"], 3)
+
+    def test_every_drained_row_says_who_it_was_for(self):
+        now = int(time.time())
+        self.replies.queue("kakaotalk", {"callback_token": "cb", "event_at": now, "target": "buk"}, env=self.env)
+        self.replies.queue("kakaotalk", {"callback_token": "cb", "event_at": now - 400, "target": "gone"}, env=self.env)
+        self.replies.queue("kakaotalk", {"callback_token": "cb", "event_at": now, "target": "quiet"}, env=self.env)
+        said = self.replies.drain("kakaotalk", env=dict(self.env, KAKAO_BOT_TOKEN="t"), now=now, text="hi",
+                                  send=lambda plan: {"sent": True, "status": 200})
+        self.assertEqual([row["target"] for row in said["results"]], ["buk", "gone", "quiet"])
+
+    def test_the_command_carries_the_words_through(self):
+        self.replies.queue("kakaotalk", {"callback_token": "cb", "event_at": int(time.time())}, env=self.env)
+        buffer = io.StringIO()
+        sent = []
+        with unittest.mock.patch.dict(os.environ, dict(self.env, KAKAO_BOT_TOKEN="t"), clear=False), \
+                contextlib.redirect_stdout(buffer), \
+                unittest.mock.patch.object(self.replies, "_post", lambda plan: sent.append(plan) or {"sent": True, "status": 200}):
+            code = comms_cli.main(["replies", "--lane", "kakaotalk", "--send", "--text", "hi"])
+        said = json.loads(buffer.getvalue())
+        self.assertEqual(code, 0)
+        self.assertEqual(said["drained"][0]["sent"], 1)
+        self.assertEqual(sent[0]["body"]["skillResponse"]["template"]["outputs"][0]["simpleText"]["text"], "hi")
+
     def test_the_command_shows_the_queue_and_sends_it(self):
         self.replies.queue("kakaotalk", self._plan(), env=self.env)
         buffer = io.StringIO()

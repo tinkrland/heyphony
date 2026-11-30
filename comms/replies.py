@@ -88,30 +88,82 @@ def _post(plan):
         return {"sent": False, "status": None, "why": str(error)}
 
 
-def drain(lane, env=None, now=None, send=None):
+def builder(lane, env=None):
+    """the lane's own reply builder, because the carrier's rules live in the lane and not in this file."""
+    from comms import registry
+    try:
+        module = registry._load(lane)
+    except (OSError, AttributeError, ImportError):
+        return None
+    make = getattr(module, "reply_plan", None)
+    return make if callable(make) else None
+
+
+def request_for(lane, plan, text=None, env=None, now=None):
+    """what the catcher queues is a permission, not a request: the token and its deadline, no body yet.
+
+    so a row that already carries a url is sent as it stands, and a row that carries only a token becomes a
+    request here, when the text exists. asking the lane keeps kakaotalk's skill response out of this file.
+    """
+    if (plan or {}).get("url"):
+        return {"ok": True, "request": plan}
+    make = builder(lane, env)
+    if make is None:
+        return {"ok": False, "why": f"{lane} has no reply builder, so a queued token cannot become a request"}
+    if not isinstance(plan.get("event_at"), int):
+        return {"ok": False, "why": "this row has no event time, so the token's age is unknown and its life with it"}
+    if not text:
+        return {"ok": False, "needs_text": True,
+                "why": "this row holds a token and its deadline, not a request: pass --text so the lane can build one"}
+    try:
+        built = make(text, plan.get("callback_token"), event_at=plan.get("event_at"), now=now, env=env)
+    except TypeError:
+        return {"ok": False, "why": f"{lane}'s reply builder does not take (text, token, event_at), so this row "
+                                    "needs its own adapter rather than a guess"}
+    if not built.get("sendable"):
+        return {"ok": False, "why": built.get("why")}
+    return {"ok": True, "request": built}
+
+
+def drain(lane, env=None, now=None, send=None, text=None):
     """send what is still alive, drop what died, and say which is which. a plan is removed only once it left."""
     send = send or _post
     rows = pending(lane, env=env, now=now)
     if not rows:
-        return {"lane": lane, "sent": 0, "expired": 0, "failed": 0, "kept": 0, "results": []}
+        return {"lane": lane, "sent": 0, "expired": 0, "failed": 0, "kept": 0, "needs_text": 0, "results": []}
     keep, results = [], []
-    sent = expired = failed = 0
+    sent = expired = failed = needs_text = 0
     for row in rows:
         if row.get("expired"):
             expired += 1
-            results.append({"queued_at": row.get("queued_at"), "sent": False, "expired": True,
+            results.append({"queued_at": row.get("queued_at"), "target": (row.get("plan") or {}).get("target"),
+                            "sent": False, "expired": True,
                             "why": "the token died while it waited, so it is dropped rather than sent late"})
             continue
         plan = row.get("plan") or {}
-        said = send(plan) or {}
+        made = request_for(lane, plan, text=text, env=env, now=now)
+        if not made.get("ok"):
+            if made.get("needs_text"):
+                needs_text += 1
+                keep.append(row)
+            else:
+                failed += 1
+                keep.append(row)
+            results.append({"queued_at": row.get("queued_at"), "target": plan.get("target"), "sent": False,
+                            "needs_text": bool(made.get("needs_text")), "why": made.get("why")})
+            continue
+        said = send(made["request"]) or {}
         if said.get("sent"):
             sent += 1
-            results.append({"queued_at": row.get("queued_at"), "sent": True, "status": said.get("status")})
+            results.append({"queued_at": row.get("queued_at"), "target": plan.get("target"), "sent": True,
+                            "status": said.get("status")})
         else:
             failed += 1
             keep.append(row)
-            results.append({"queued_at": row.get("queued_at"), "sent": False, "why": said.get("why")})
+            results.append({"queued_at": row.get("queued_at"), "target": plan.get("target"), "sent": False,
+                            "why": said.get("why")})
     kept = rewrite(lane, keep, env=env)
-    return {"lane": lane, "sent": sent, "expired": expired, "failed": failed, "kept": kept["kept"],
-            "results": results,
-            "means": "a failed send stays queued; an expired one is dropped, because a late reply is not a reply"}
+    return {"lane": lane, "sent": sent, "expired": expired, "failed": failed, "needs_text": needs_text,
+            "kept": kept["kept"], "results": results,
+            "means": "a failed send stays queued; an expired one is dropped, because a late reply is not a reply; "
+                     "a row that only holds a token waits for --text rather than being guessed at"}
