@@ -178,6 +178,13 @@ def deliver(planned, env=None, opener=None, timeout=10):
     if not answer.get("sent"):
         limits.refund(lane, env=env)
         answer["quota_refunded"] = True
+        if answer.get("status") in (420, 429, 503):
+            # the carrier is the authority on its own ceiling, and it just told us something this tree did not know
+            waited, asked = limits.asked_back(answer.get("headers") or {})
+            seconds = waited if waited is not None else limits.DEFAULT_BACKOFF
+            answer["cooldown"] = limits.cooldown(
+                lane, seconds, why=f"{answer['status']} from the carrier: {str(answer.get('why') or '')[:120]}",
+                asked=asked, env=env)
     answer.setdefault("lane", lane)
     answer["quota_used"] = limits.check(lane, env=env).get("used")
     return answer
@@ -195,7 +202,8 @@ def _carry(planned, env, opener, timeout):
         text = answer.read().decode(errors="replace")[:400]
         return {"sent": True, "status": getattr(answer, "status", None) or answer.getcode(), "body": text}
     except urllib.error.HTTPError as exc:
-        return {"sent": False, "status": exc.code, "why": exc.read().decode(errors="replace")[:300]}
+        return {"sent": False, "status": exc.code, "why": exc.read().decode(errors="replace")[:300],
+                "headers": dict(getattr(exc, "headers", {}) or {})}
     except urllib.error.URLError as exc:
         return {"sent": False, "why": f"the call did not connect: {exc.reason}"}
 

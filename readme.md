@@ -32,7 +32,7 @@ two of those are not webhooks and the difference is worth keeping straight. the 
 
 ## what actually runs here
 
-`bin/comms` is the one command, and it is deliberately a shim over `python3 -m comms.cli` so the module is the thing you can read. it answers `setup` (the plan per lane, in lane order, with the gate each one needs), `status` (every lane and whether it is open), `verify` and `receipts` (how a lane leaves `built`), `inbox` (what arrived, from the number's own inbox), `serve` (the catcher), `card` and `recognica` (the contact book), `say`, `reply`, `replies` and `mouths` (the outbound half), `queue` (what is still owed an answer, and the decision on one message), `limits` (each carrier's ceiling and what today has spent), and `doctor` (the reason beside the rung: which gate variables are set, which are missing, and which lane is one export from opening, non-zero when a gate is half set). the lane-specific verbs hang off the same command rather than spawning nine binaries: `join` and `audio` for meetings, `watch` for the monitoring lanes, `go-live` for the one lane that publishes, `signal` for the linked device, `signup` for what an account needs before it will answer.
+`bin/comms` is the one command, and it is deliberately a shim over `python3 -m comms.cli` so the module is the thing you can read. it answers `setup` (the plan per lane, in lane order, with the gate each one needs), `status` (every lane and whether it is open), `verify` and `receipts` (how a lane leaves `built`), `inbox` (what arrived, from the number's own inbox), `serve` (the catcher), `card` and `recognica` (the contact book), `say`, `reply`, `replies` and `mouths` (the outbound half), `queue` (what is still owed an answer, and the decision on one message), `limits` (each carrier's ceiling, what today has spent, and any hold the carrier asked for, `--lift` to drop one), and `doctor` (the reason beside the rung: which gate variables are set, which are missing, and which lane is one export from opening, non-zero when a gate is half set). the lane-specific verbs hang off the same command rather than spawning nine binaries: `join` and `audio` for meetings, `watch` for the monitoring lanes, `go-live` for the one lane that publishes, `signal` for the linked device, `signup` for what an account needs before it will answer.
 
 the modules are the ideas: `envelope.py` is the one shape and the refusal list, `gates.py` is the three signature schemes, `registry.py` finds folders instead of reading a list, `catcher.py` is the http routes and the store, `cards.py` is this repo's front door to the contact book, `signup.py` is what a carrier wants before it will talk, and `audio.py` is the microphone story per room.
 
@@ -237,6 +237,24 @@ a request that never left gives its slot back: `deliver` refunds when the call f
 does not eat the day's allowance, and a refund never goes below zero to hand out free quota. `bin/comms limits`
 prints every ceiling with what today has spent, `--lane` narrows it and `--reset <lane>` clears one. the limit
 is the outbox's: one host, one file, `flock` across processes and nothing across machines.
+
+### a ceiling we did not read
+
+the published numbers are only half of it. a carrier can answer `429` for something this tree never read: a
+per-chat window, an account in review, a limit that changed last month. so the carrier's own answer is kept
+too, as a cooldown with the wait it named, and every send asks the cooldown before it asks the counters. a
+number the carrier gave us outranks a number we guessed.
+
+`deliver` reads `Retry-After` as seconds or as an http date, and `X-RateLimit-Reset` as an epoch or a delta,
+because carriers disagree and guessing wrong either hammers or sleeps for a decade. a `429` with no number at
+all still means stop: the lane is held for sixty seconds, and the refusal says the number is ours rather than
+the carrier's, which is the difference between a fact and a guess. a header cannot hold a lane for more than a
+day, and a value that looks like a millisecond epoch is read as no number at all.
+
+a refused message gives its slot back, because it was never delivered. a `403` sets no cooldown on purpose: a
+bad token is a configuration error, and a hold would hide it behind a plausible wait. `bin/comms limits` shows
+what is held and until when, and `--lift <lane>` drops a hold while keeping the counters, for the case where
+the operator fixed the thing the carrier objected to.
 
 ## the two rules every lane inherits
 

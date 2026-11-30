@@ -11,6 +11,7 @@ dependency: this branch says what it needs instead of growing a second copy of i
 """
 import argparse
 import contextlib
+import email.utils
 import io
 import json
 import os
@@ -2552,6 +2553,123 @@ class TestAMouthHasACeiling(unittest.TestCase):
         page = (pathlib.Path(__file__).resolve().parents[1] / "readme.md").read_text()
         self.assertIn("a mouth has a ceiling", page)
         self.assertIn("1000", page)
+
+
+class TestACarrierSaysWaitAndTheTreeBelievesIt(unittest.TestCase):
+    """a 429 is the carrier naming a ceiling this tree never read, and a loop that ignores it is the ban."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.env = {"HEYPHONY_LIMITS": self.dir, "LINE_CHANNEL_ACCESS_TOKEN": "t"}
+        from comms import limits, mouth
+        self.limits, self.mouth = limits, mouth
+
+    def _send(self, status, headers=None, body=b"slow down"):
+        def opener(request, timeout=None):
+            raise urllib.error.HTTPError("u", status, "refused", headers or {}, io.BytesIO(body))
+        return self.mouth.deliver(self.mouth.plan("line", to="U1", text="hi", env=self.env),
+                                  env=self.env, opener=opener)
+
+    def test_a_429_with_a_wait_holds_the_lane_for_that_long(self):
+        said = self._send(429, {"Retry-After": "30"})
+        self.assertFalse(said["sent"])
+        self.assertEqual(said["cooldown"]["held_for"], 30)
+        self.assertTrue(said["cooldown"]["asked"], "the number came from the carrier")
+        next_send = self.limits.take("line", env=self.env)
+        self.assertFalse(next_send["ok"])
+        self.assertEqual(next_send["ceiling"], "cooldown")
+        self.assertIn("the carrier asked for", next_send["why"])
+
+    def test_the_wait_can_arrive_as_a_date(self):
+        moment = time.time()
+        when = email.utils.formatdate(moment + 120, usegmt=True)
+        said = self._send(429, {"Retry-After": when})
+        self.assertTrue(said["cooldown"]["asked"])
+        self.assertGreaterEqual(said["cooldown"]["held_for"], 115)
+
+    def test_a_reset_header_is_read_as_an_epoch(self):
+        said = self._send(429, {"X-RateLimit-Reset": str(int(time.time()) + 45)})
+        self.assertTrue(said["cooldown"]["asked"])
+        self.assertGreaterEqual(said["cooldown"]["held_for"], 40)
+
+    def test_a_429_with_no_number_holds_for_ours_and_says_it_is_ours(self):
+        said = self._send(429)
+        self.assertEqual(said["cooldown"]["held_for"], self.limits.DEFAULT_BACKOFF)
+        self.assertFalse(said["cooldown"]["asked"])
+        refused = self.limits.take("line", env=self.env)
+        self.assertIn("this tree is holding the lane for", refused["why"])
+
+    def test_a_header_that_is_not_a_wait_is_read_as_no_wait(self):
+        moment = time.time()
+        self.assertEqual(self.limits.asked_back({"Retry-After": "soon"}, now=moment), (None, False))
+        self.assertEqual(self.limits.asked_back({"Retry-After": "-5"}, now=moment), (None, False))
+        decade = str(20 * 365 * 86400)
+        self.assertEqual(self.limits.asked_back({"Retry-After": decade}, now=moment), (None, False),
+                         "a wait longer than a decade is a typo, and reading it as truth silences the lane")
+        millis = str(int(moment * 1000))
+        self.assertEqual(self.limits.asked_back({"X-RateLimit-Reset": millis}, now=moment), (None, False),
+                         "a millisecond epoch read as seconds would hold a lane for fifty years")
+
+    def test_a_header_cannot_hold_a_lane_for_a_month(self):
+        said = self._send(429, {"Retry-After": "99999999"})
+        self.assertTrue(said["cooldown"]["capped"])
+        self.assertEqual(said["cooldown"]["held_for"], self.limits.MAX_COOLDOWN)
+
+    def test_a_refused_message_gives_its_slot_back_because_it_was_never_delivered(self):
+        said = self._send(429, {"Retry-After": "10"})
+        self.assertTrue(said["quota_refunded"])
+        self.assertEqual(self.limits.check("line", env=self.env)["used"], 0)
+
+    def test_a_bad_token_is_not_a_ceiling_and_sets_no_cooldown(self):
+        said = self._send(403, {"Retry-After": "30"}, body=b"bad token")
+        self.assertNotIn("cooldown", said)
+        self.assertTrue(self.limits.take("line", env=self.env)["ok"],
+                        "a config error must surface, not look like a rate limit")
+
+    def test_the_hold_lifts_when_it_expires_and_a_send_clears_the_row(self):
+        self.limits.cooldown("line", 60, why="429", asked=True, env=self.env, now=1000)
+        self.assertFalse(self.limits.take("line", env=self.env, now=1030)["ok"])
+        self.assertTrue(self.limits.take("line", env=self.env, now=1061)["ok"])
+        state = json.loads((pathlib.Path(self.dir) / "line.json").read_text())
+        self.assertIsNone(state["until"], "an expired hold is cleared rather than left to read as active")
+
+    def test_an_operator_can_lift_a_hold_and_keep_the_counters(self):
+        self.limits.cooldown("line", 600, why="429", env=self.env)
+        said = self.limits.lift("line", env=self.env)
+        self.assertTrue(said["lifted"])
+        self.assertTrue(self.limits.take("line", env=self.env)["ok"])
+        self.assertGreaterEqual(self.limits.check("line", env=self.env)["used"], 1)
+
+    def test_the_limits_report_names_what_is_held(self):
+        self.limits.cooldown("telegram", 90, why="429 from the carrier", env=self.env)
+        rows = self.limits.report(env=self.env)
+        self.assertIn("cooldown_until", rows["telegram"])
+        self.assertTrue(rows["telegram"]["cooldown_until"])
+
+    def test_420_and_503_hold_too_because_the_reason_is_the_same(self):
+        """line answers 420 for its own rate limit, and a 503 is the carrier asking us to come back later."""
+        for status in (420, 503):
+            self.limits.lift("line", env=self.env)
+            said = self._send(status, {"Retry-After": "20"})
+            self.assertIn("cooldown", said, status)
+            self.assertEqual(said["cooldown"]["held_for"], 20, status)
+            self.assertFalse(self.limits.take("line", env=self.env)["ok"], status)
+
+    def test_the_verb_lifts_and_reports(self):
+        from comms import cli
+        self.limits.cooldown("line", 600, why="429", env=self.env)
+        buffer = io.StringIO()
+        with unittest.mock.patch.dict(os.environ, {"HEYPHONY_LIMITS": self.dir}):
+            with contextlib.redirect_stdout(buffer):
+                code = cli.main(["limits", "--lift", "line"])
+            said = json.loads(buffer.getvalue())
+            self.assertEqual(code, 0)
+            self.assertTrue(said["lifted"])
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                cli.main(["limits"])
+            report = json.loads(buffer.getvalue())
+        self.assertEqual(report["held"], {})
 
 
 if __name__ == "__main__":

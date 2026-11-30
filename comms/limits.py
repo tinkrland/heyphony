@@ -12,13 +12,27 @@ wait is rather than letting the carrier answer for us.
 the numbers below are the carriers' own published figures, and each row says whether this tree read them
 or inherited them. a lane with no published per-message ceiling gets no cap and says so: inventing a
 number would refuse a send the carrier would have accepted, which is its own kind of wrong.
+
+and the published numbers are only half of it. a carrier can answer 429 for a reason this file never read:
+a per-chat limit, an account in review, a window this tree got wrong. so the carrier's own answer is kept
+too, as a cooldown with the wait it named, and every send asks it before asking the counters. a number the
+carrier gave us outranks a number we guessed, and a cooldown with no number in it is ours, capped at a day
+and labelled as ours, because a header nobody sent must not silence a lane for a month.
 """
 import contextlib
+import email.utils
 import fcntl
 import json
 import os
 import time
 from pathlib import Path
+
+# a 429 with no Retry-After still means stop. sixty seconds is a guess, and it says so.
+DEFAULT_BACKOFF = 60
+# a header cannot take a lane out for longer than this, whatever it claims.
+MAX_COOLDOWN = 86400
+# and a number this large is a millisecond epoch or a typo, not a wait: read it as no number at all.
+SANITY = 10 * 365 * 86400
 
 # short is (count, seconds): the burst ceiling. daily is the long one, reset at utc midnight.
 QUOTAS = {
@@ -78,7 +92,8 @@ def _load(path):
     except (OSError, ValueError):
         said = {}
     return {"day": said.get("day"), "sent_today": int(said.get("sent_today") or 0),
-            "second": said.get("second"), "in_second": int(said.get("in_second") or 0)}
+            "second": said.get("second"), "in_second": int(said.get("in_second") or 0),
+            "until": said.get("until"), "why": said.get("why") or "", "asked": bool(said.get("asked"))}
 
 
 def _save(path, state):
@@ -95,6 +110,15 @@ def _judge(row, state, now):
     moment, day, second = _clock(now)
     if state["day"] != day:
         state["day"], state["sent_today"] = day, 0
+    until = float(state.get("until") or 0)
+    if until:
+        if moment < until:
+            wait = max(1, int(round(until - moment)))
+            who = "the carrier asked for" if state.get("asked") else "this tree is holding the lane for"
+            return state, {"ok": False, "why": f"{who} {wait}s more: {state.get('why') or 'no reason recorded'}",
+                           "wait": wait, "ceiling": "cooldown", "asked": bool(state.get("asked")),
+                           "used": state["sent_today"], "cap": row.get("daily")}
+        state["until"], state["why"], state["asked"] = None, "", False
     short = row.get("short")
     if short:
         count, span = short
@@ -126,7 +150,8 @@ def check(lane, env=None, now=None):
         state, verdict = _judge(row, state, now)
         if state != _load(path):
             _save(path, state)
-    return {"lane": lane, **verdict, "source": row["source"], "verified": row["verified"]}
+    return {"lane": lane, **verdict, "source": row["source"], "verified": row["verified"],
+            "cooldown_until": state.get("until")}
 
 
 def take(lane, env=None, now=None):
@@ -159,6 +184,70 @@ def refund(lane, env=None):
     return {"lane": lane, "refunded": True, "used": state["sent_today"]}
 
 
+def asked_back(headers, now=None):
+    """what the carrier said to wait, and whether it actually said it.
+
+    retry-after is either seconds or an http date, and x-ratelimit-reset is either an epoch or a delta,
+    depending on the carrier. guessing the wrong one either hammers or sleeps for a decade, so an
+    implausible number is read as no number rather than as the truth.
+    """
+    moment = time.time() if now is None else float(now)
+    lower = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
+    raw = lower.get("retry-after", "").strip()
+    if raw:
+        try:
+            seconds = float(raw)
+        except ValueError:
+            try:
+                seconds = email.utils.parsedate_to_datetime(raw).timestamp() - moment
+            except (TypeError, ValueError):
+                seconds = None
+        if seconds is not None and 0 < seconds <= SANITY:
+            return int(round(seconds)), True
+    raw = lower.get("x-ratelimit-reset", "").strip()
+    if raw:
+        try:
+            value = float(raw)
+        except ValueError:
+            value = None
+        if value is not None:
+            seconds = value - moment if value > 1_000_000_000 else value
+            if 0 < seconds <= SANITY:
+                return int(round(seconds)), True
+    return None, False
+
+
+def cooldown(lane, seconds, why="", asked=True, env=None, now=None):
+    """hold a lane for as long as the carrier asked, or for the default when it named nothing."""
+    lane = str(lane or "").strip().lower()
+    moment = time.time() if now is None else float(now)
+    try:
+        seconds = float(seconds)
+    except (TypeError, ValueError):
+        seconds = DEFAULT_BACKOFF
+    capped = seconds > MAX_COOLDOWN
+    seconds = max(1, min(seconds, MAX_COOLDOWN))
+    with _held(lane, env) as path:
+        state = _load(path)
+        state["until"] = moment + seconds
+        state["why"] = why or "no reason given"
+        state["asked"] = bool(asked)
+        _save(path, state)
+    return {"lane": lane, "held_for": int(seconds), "asked": bool(asked), "capped": capped,
+            "why": state["why"], "until": int(state["until"])}
+
+
+def lift(lane, env=None):
+    """drop a cooldown and keep the counters: for an operator who fixed the thing the carrier objected to."""
+    lane = str(lane or "").strip().lower()
+    with _held(lane, env) as path:
+        state = _load(path)
+        was = state.get("until")
+        state["until"], state["why"], state["asked"] = None, "", False
+        _save(path, state)
+    return {"lane": lane, "lifted": bool(was), "was_until": int(was) if was else None}
+
+
 def report(env=None, now=None):
     """every lane that has a ceiling, with what is spent, so the operator can see a loop before the carrier does."""
     rows = {}
@@ -173,5 +262,6 @@ def reset(lane, env=None):
     """clear one lane's counters: for a test, or an operator who knows why they want to start over."""
     lane = str(lane or "").strip().lower()
     with _held(lane, env) as path:
-        _save(path, {"day": None, "sent_today": 0, "second": None, "in_second": 0})
+        _save(path, {"day": None, "sent_today": 0, "second": None, "in_second": 0,
+                     "until": None, "why": "", "asked": False})
     return {"lane": lane, "reset": True}

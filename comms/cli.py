@@ -288,11 +288,16 @@ def cmd_limits(args):
         said = limits.reset(args.reset)
         _out(said)
         return 0
+    if args.lift:
+        said = limits.lift(args.lift)
+        _out(said)
+        return 0
     rows = limits.report()
     if args.lane:
         rows = {k: v for k, v in rows.items() if k == args.lane.strip().lower()}
     _out({"limits": rows, "no_ceiling": sorted(k for k, v in rows.items() if not v.get("burst") and not v.get("cap")),
-          "spent_today": {k: v.get("used") for k, v in rows.items() if v.get("used")}})
+          "spent_today": {k: v.get("used") for k, v in rows.items() if v.get("used")},
+          "held": {k: v for k, v in rows.items() if v.get("cooldown_until")}})
     return 0
 
 
@@ -354,7 +359,7 @@ def build_parser():
     ca.add_argument("--show"); ca.add_argument("--digest")
     ca.set_defaults(func=cmd_card)
     li = sub.add_parser("limits", help="each carrier's ceiling, and what today has spent")
-    li.add_argument("--lane"); li.add_argument("--reset", metavar="LANE")
+    li.add_argument("--lane"); li.add_argument("--reset", metavar="LANE"); li.add_argument("--lift", metavar="LANE")
     li.set_defaults(func=cmd_limits)
     mo = sub.add_parser("mouths", help="every lane, and either its mouth or the reason it has none")
     mo.set_defaults(func=cmd_mouths)
