@@ -1,61 +1,164 @@
-"""kakaotalk: the lane that says no, and says exactly what would change it.
+"""kakaotalk: an ack inside one second, and a reply carrying a token with five minutes on it.
 
-this file is a refusal with a shape rather than a stub with an apology. kakaotalk is the one carrier of the four
-where a person cannot reach an agent identity at all, and there are two separate reasons, both of which would
-have to move:
+this lane was refused on the first pass because the chatbot builder docs would not render from this host.
+they render now, and what they describe is not only a chatbot builder: kakao ships a real bot api, with a
+webhook, a custom header you register yourself, and a callback endpoint that takes a skill response.
 
-    a personal kakaotalk account has no api. there is no webhook, no token, no documented endpoint. the only
-    things that talk to a personal account are scrapers and borrowed sessions, and this branch refuses a
-    scraper in the envelope's own words rather than in a comment.
+three things shape every line below:
 
-    the business path is a different product with a gate in front of it. a kakao channel plus alimtalk (or an
-    open builder chatbot) needs a business entity, and alimtalk needs every message template pre-approved
-    before it can be sent. that is a broadcast channel wearing a conversation's clothes, not an identity.
+  the ack      the webhook must answer 2xx within ONE second, with no body. the reply is not the response,
+               so nothing slow may happen before the 204
+  the token    the event carries a callbackToken, and it dies five minutes after the event. a reply after
+               that is a message nobody can send
+  the header   kakao signs nothing. the proof a request came from kakao is a custom header you registered
+               in the bot settings, which is a shared secret and nothing more
 
-and one more, which is why this lane does not even claim the shape: the open builder skill documentation would
-not render from this host on 2026-11-30 (the console is a single page application and the documented paths
-returned 404 to a reader), so the request and response objects were not read. guessing them and calling the lane
-built would be the exact mistake this branch already made once with bluebubbles on the apple branch.
-
-so the state is refused, the reason is a sentence, and the rung above it is named rather than implied.
+one gate is not in the code: the bot api is a partnership product. you apply, kakao reviews the use case
+and answers within thirty days, and customer support, question and answer, and plain promotion bots are
+not eligible. a personal account still has no api, and that half of the earlier refusal stands.
 """
+import datetime
+import hmac
+import json
+import os
+import time
+
+from comms import envelope
+
+CALLBACK = "https://kapi.kakao.com/v1/bot/callback"
+DISPATCH = 0
+CALLBACK_TTL = 300
+HEADER = "X-Kakao-Webhook-Secret"
+
 LANE = {
     "name": "kakaotalk", "folder": "kakaotalk",
-    "carrier": "kakaotalk (no api for a personal account; alimtalk and open builder are business products)",
-    "intake": "none, and this lane will not pretend to have one",
-    "relay": "none: alimtalk sends a pre-approved template, which is a broadcast and not a reply",
-    "gate": ("KAKAO_REST_API_KEY", "KAKAO_SENDER_KEY"),
-    "state": "refused",
-    "evidence": "refused on 2026-11-30: a personal account exposes no api, the business products need a business "
-                "entity and pre-approved templates, and the open builder skill docs would not render from this "
-                "host, so the payload shape was not read and is not guessed",
+    "carrier": "kakaotalk bot api",
+    "intake": "a webhook dispatch acknowledged with 204 inside a second, then a callback reply",
+    "relay": "POST /v1/bot/callback with a skill response and a callback token",
+    "gate": ("KAKAO_BOT_TOKEN", "KAKAO_WEBHOOK_SECRET"),
+    "state": "built",
+    "evidence": "read from developers.kakao.com/docs/ko/bot/webhook and /rest-api on 2026-11-30: the dispatch "
+                "body, the registered custom header, the 204 inside one second, the callback endpoint and the "
+                "five minute token. the suite drives a real dispatch through the gate and builds the reply. no "
+                "message has arrived, and the bot api is a partnership product, so a real one needs approval",
 }
 
-BLOCKERS = [
-    {"what": "a personal kakaotalk account", "why": "no api exists. a scraper is refused, not adapted"},
-    {"what": "alimtalk", "why": "a business entity, a sender key, and every template pre-approved before use"},
-    {"what": "open builder chatbot", "why": "a kakao channel and a skill server, and the skill payload shape was "
-                                            "not readable from this host, so it is unported rather than invented"},
-]
 
-UNLOCKS = [
-    "paste the skill request and response objects from the open builder console, and the lane becomes a shape "
-    "with a test rather than a refusal",
-    "or decide this is a business channel, and the lane becomes an alimtalk sender with a template registry",
-]
+def _header(headers, name):
+    for key, value in (headers or {}).items():
+        if key.lower() == name.lower():
+            return value
+    return None
 
 
-def verify(headers, raw_body="", env=None):
-    """there is nothing to verify, and a refusal is a better answer than a false positive."""
-    return False, "kakaotalk is refused on this branch: " + BLOCKERS[0]["why"]
+def verify(headers, env=None):
+    """kakao signs nothing. a registered custom header is the whole of the proof."""
+    env = env if env is not None else os.environ
+    secret = env.get("KAKAO_WEBHOOK_SECRET")
+    if not secret:
+        return False, "KAKAO_WEBHOOK_SECRET is unset, so every request is unproven and the lane is closed"
+    got = _header(headers, HEADER)
+    if not got:
+        return False, f"no custom header: register {HEADER} in the bot's webhook settings"
+    if not hmac.compare_digest(str(got), str(secret)):
+        return False, "the custom header does not match the secret this host registered"
+    return True, "the header matches"
 
 
-def normalize(payload):
-    return {"ok": False, "why": "refused", "detail": BLOCKERS[0]["why"]}
+def allowed_users(env=None):
+    """a person, by bot user key. a room is never whitelisted, which is the umbrella's rule everywhere."""
+    env = env if env is not None else os.environ
+    raw = env.get("KAKAO_ALLOWED_USERS", "")
+    return {part.strip() for part in raw.split(",") if part.strip()}
 
 
-def handle(raw_body, headers, env=None):
-    """503 rather than 401: nothing is misconfigured, the carrier has no door to knock on."""
-    return {"status": 503, "body": {"error": "lane refused", "blockers": BLOCKERS, "unlocks": UNLOCKS,
-                                    "means": "this is not a secret waiting to be set, it is a product that does "
-                                             "not offer this"}}
+def _epoch(stamp):
+    """kakao sends an iso instant; every other lane here stores an int, so convert rather than pass a string on."""
+    if not isinstance(stamp, str):
+        return None
+    try:
+        return int(datetime.datetime.strptime(stamp[:19], "%Y-%m-%dT%H:%M:%S")
+                   .replace(tzinfo=datetime.timezone.utc).timestamp())
+    except ValueError:
+        return None
+
+
+def normalize(payload, now=None):
+    """one dispatch, in this repo's words. anything that is not a person's message says so instead."""
+    if not isinstance(payload, dict):
+        return {"ok": False, "why": "not an object"}
+    if payload.get("op") != DISPATCH:
+        return {"ok": False, "why": "not a dispatch frame: only op 0 carries events"}
+    kind = payload.get("t")
+    if kind != "MESSAGE_CREATE":
+        return {"ok": False, "acknowledge": True,
+                "why": f"{kind} carries no message. acknowledge it and do nothing else"}
+    d = payload.get("d") or {}
+    content = d.get("content")
+    if not isinstance(content, str) or not content.strip():
+        return {"ok": False, "acknowledge": True, "why": "a message with no text: a photo or a sticker, not a task"}
+    if d.get("isChannelChatroom"):
+        return {"ok": False, "acknowledge": True,
+                "why": "a channel chatroom is a room, and a room is never whitelisted"}
+    token = d.get("callbackToken")
+    if not token:
+        return {"ok": False, "why": "no callbackToken: this event cannot be answered"}
+    stamp = d.get("timestamp")
+    entry = {
+        "id": f"kakao-{d.get('id')}",
+        "channel": "kakaotalk",
+        "direction": "in",
+        "sender": d.get("botUserKey"),
+        "recipient": d.get("botGroupKey"),
+        "subject": None,
+        "body": content.strip(),
+        "at": _epoch(stamp),
+        "thread": d.get("botGroupKey"),
+        "reply_to": None,
+        "raw": {"op": payload.get("op"), "t": kind, "d": d},
+    }
+    return {"ok": True, "envelope": entry, "callback_token": token, "at": _epoch(stamp)}
+
+
+def handle(raw_body, headers, env=None, now=None):
+    """the ack comes first and carries no envelope: kakao wants 204 inside a second, the reply goes out after."""
+    ok, why = verify(headers, env=env)
+    if not ok:
+        return {"status": 401, "body": {"error": why}}
+    try:
+        payload = json.loads(raw_body or "{}")
+    except (TypeError, ValueError):
+        return {"status": 400, "body": {"error": "not json"}}
+    shaped = normalize(payload, now=now)
+    if not shaped.get("ok"):
+        if shaped.get("acknowledge"):
+            return {"status": 204, "body": None, "means": shaped["why"]}
+        return {"status": 400, "body": {"error": shaped["why"]}}
+    users = allowed_users(env=env)
+    if users and shaped["envelope"]["sender"] not in users:
+        return {"status": 204, "body": None,
+                "means": "a person who is not whitelisted: acknowledged so kakao stops retrying, and dropped"}
+    return {"status": 204, "body": None, "envelope": shaped["envelope"],
+            "reply": {"callback_token": shaped["callback_token"], "event_at": shaped["at"]},
+            "means": "acknowledged inside a second; the reply goes to the callback api before the token expires"}
+
+
+def reply_plan(text, callback_token, event_at=None, now=None, env=None):
+    """the callback body, and the two headers it needs. a token older than five minutes is refused, not sent."""
+    env = env if env is not None else os.environ
+    token = env.get("KAKAO_BOT_TOKEN")
+    if not token:
+        return {"sendable": False, "why": "KAKAO_BOT_TOKEN is unset: the callback api authenticates with it"}
+    if not callback_token:
+        return {"sendable": False, "why": "no callback token: only message, entrance and join events carry one"}
+    now = int(time.time()) if now is None else int(now)
+    if isinstance(event_at, int) and now - event_at > CALLBACK_TTL:
+        return {"sendable": False,
+                "why": f"the callback token expired {now - event_at - CALLBACK_TTL}s ago: it lives five minutes, "
+                       "so this reply is late rather than unsendable in principle"}
+    body = {"skillResponse": {"version": "2.0",
+                              "template": {"outputs": [{"simpleText": {"text": text}}]}}}
+    return {"sendable": True, "url": CALLBACK, "method": "POST", "body": body,
+            "headers": {"Authorization": f"KakaoAK {token}", "X-Bot-Callback-Token": callback_token,
+                        "Content-Type": "application/json"},
+            "means": "a skill response: the same object the chatbot builder takes, sent by hand"}

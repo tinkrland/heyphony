@@ -58,9 +58,7 @@ def lane(name):
 class TestOneEnvelopeManyCarriers(unittest.TestCase):
     def test_every_lane_closes_when_its_gate_is_unset(self):
         for name, spec in registry.lanes().items():
-            # a refused lane has no gate to set, so it can never be closed: the rung is the reason
-            want = "refused" if spec.get("state") == "refused" else "closed"
-            self.assertEqual(envelope.state_for(spec, env={})["state"], want, name)
+            self.assertEqual(envelope.state_for(spec, env={})["state"], "closed", name)
 
     def test_the_envelope_is_one_shape_whichever_folder_sent_it(self):
         a = envelope.envelope("whatsapp", sender="+1", body="hi", at=1, id="a")
@@ -434,8 +432,7 @@ class TestTheOneCommand(unittest.TestCase):
             states = registry.states()
         self.assertTrue(states, "the registry found no lanes at all")
         for name, row in states.items():
-            want = "refused" if registry.lanes()[name].get("state") == "refused" else "closed"
-            self.assertEqual(row["state"], want, f"{name} opened itself with no secret set")
+            self.assertEqual(row["state"], "closed", f"{name} opened itself with no secret set")
 
 
 
@@ -554,13 +551,16 @@ class TestTheLadderHasARungForBuiltWork(unittest.TestCase):
 
     def test_a_lane_that_ships_code_can_say_so(self):
         for name, spec in registry.lanes().items():
-            if spec["state"] == "refused":
-                # the rung exists for exactly this: a carrier with no door, and the blocker named in the evidence
-                self.assertTrue(spec.get("evidence"), f"{name} is refused with no blocker beside it")
-                continue
             self.assertEqual(spec["state"], "built",
                              f"{name} ships its gate and its intake; if that changes, say which rung it fell to")
             self.assertTrue(spec.get("evidence"), f"{name} claims a rung with no evidence beside it")
+
+    def test_the_refused_rung_holds_even_when_every_gate_is_set(self):
+        """no lane sits here now, so the rung is pinned directly: credentials cannot buy a door that does not exist."""
+        spec = {"name": "x", "state": "refused", "gate": ("X",), "evidence": "the carrier has no api for a person"}
+        self.assertEqual(envelope.state_for(spec, env={})["state"], "refused")
+        self.assertEqual(envelope.state_for(spec, env={"X": "1"})["state"], "refused")
+        self.assertIn("no api", envelope.state_for(spec, env={"X": "1"})["why"])
 
     def test_a_made_up_rung_is_refused_rather_than_printed(self):
         with self.assertRaises(ValueError) as caught:
@@ -774,13 +774,49 @@ class TestTheFourNewLanes(unittest.TestCase):
         self.assertIn("key=k", plan["url"])
         self.assertEqual(plan["body"]["text"]["content"], "hi")
 
-    def test_kakaotalk_is_refused_with_its_blockers_and_not_a_401(self):
-        said = self.kakao.handle("", {})
-        self.assertEqual(said["status"], 503, "a refusal is not a misconfiguration")
-        self.assertGreaterEqual(len(said["body"]["blockers"]), 3)
-        self.assertTrue(said["body"]["unlocks"])
-        self.assertEqual(self.kakao.LANE["state"], "refused")
-        self.assertIn("no api", self.kakao.LANE["evidence"])
+    def _dispatch(self, **over):
+        d = {"id": 558185822630215770, "content": "hello", "isChannelChatroom": False,
+             "botGroupKey": "bgk_x", "botUserKey": "buk_x", "timestamp": "2026-06-09T12:34:56.789Z",
+             "callbackToken": "cb_x"}
+        d.update(over)
+        return json.dumps({"op": 0, "t": "MESSAGE_CREATE", "d": d})
+
+    def test_kakaotalk_acks_with_a_204_and_never_answers_with_the_reply(self):
+        env = {"KAKAO_BOT_TOKEN": "t", "KAKAO_WEBHOOK_SECRET": "s"}
+        said = self.kakao.handle(self._dispatch(), {"X-Kakao-Webhook-Secret": "s"}, env=env)
+        self.assertEqual(said["status"], 204, "kakao wants 2xx inside a second, and the body is not the answer")
+        self.assertIsNone(said["body"])
+        self.assertEqual(said["envelope"]["body"], "hello")
+        self.assertEqual(said["reply"]["callback_token"], "cb_x")
+
+    def test_kakaotalk_proves_nothing_cryptographically_and_says_so(self):
+        env = {"KAKAO_BOT_TOKEN": "t", "KAKAO_WEBHOOK_SECRET": "s"}
+        self.assertEqual(self.kakao.handle(self._dispatch(), {"X-Kakao-Webhook-Secret": "nope"}, env=env)["status"], 401)
+        self.assertEqual(self.kakao.handle(self._dispatch(), {}, env=env)["status"], 401)
+        ok, why = self.kakao.verify({}, env={})
+        self.assertFalse(ok)
+        self.assertIn("unproven", why)
+
+    def test_kakaotalk_acknowledges_what_it_will_not_answer(self):
+        env = {"KAKAO_BOT_TOKEN": "t", "KAKAO_WEBHOOK_SECRET": "s"}
+        leave = json.dumps({"op": 0, "t": "LEAVE", "d": {}})
+        said = self.kakao.handle(leave, {"X-Kakao-Webhook-Secret": "s"}, env=env)
+        self.assertEqual(said["status"], 204)
+        self.assertIsNone(said.get("envelope"))
+        room = self.kakao.handle(self._dispatch(isChannelChatroom=True), {"X-Kakao-Webhook-Secret": "s"}, env=env)
+        self.assertEqual(room["status"], 204)
+        self.assertIn("room", room["means"])
+
+    def test_kakaotalk_refuses_a_callback_token_that_died(self):
+        env = {"KAKAO_BOT_TOKEN": "t"}
+        plan = self.kakao.reply_plan("hi", "cb_x", event_at=1000, now=1000 + 301, env=env)
+        self.assertFalse(plan["sendable"])
+        self.assertIn("five minutes", plan["why"])
+        fresh = self.kakao.reply_plan("hi", "cb_x", event_at=1000, now=1060, env=env)
+        self.assertTrue(fresh["sendable"])
+        self.assertEqual(fresh["url"], "https://kapi.kakao.com/v1/bot/callback")
+        self.assertEqual(fresh["headers"]["X-Bot-Callback-Token"], "cb_x")
+        self.assertEqual(fresh["body"]["skillResponse"]["template"]["outputs"][0]["simpleText"]["text"], "hi")
 
     def test_the_four_lanes_are_in_the_registry_and_the_root_table(self):
         names = set(self.registry.folders())
