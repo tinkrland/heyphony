@@ -32,7 +32,7 @@ two of those are not webhooks and the difference is worth keeping straight. the 
 
 ## what actually runs here
 
-`bin/comms` is the one command, and it is deliberately a shim over `python3 -m comms.cli` so the module is the thing you can read. it answers `setup` (the plan per lane, in lane order, with the gate each one needs), `status` (every lane and whether it is open), `verify` and `receipts` (how a lane leaves `built`), `inbox` (what arrived, from the number's own inbox), `serve` (the catcher), `card` and `recognica` (the contact book), `say`, `reply`, `replies` and `mouths` (the outbound half), `queue` (what is still owed an answer, and the decision on one message), and `doctor` (the reason beside the rung: which gate variables are set, which are missing, and which lane is one export from opening, non-zero when a gate is half set). the lane-specific verbs hang off the same command rather than spawning nine binaries: `join` and `audio` for meetings, `watch` for the monitoring lanes, `go-live` for the one lane that publishes, `signal` for the linked device, `signup` for what an account needs before it will answer.
+`bin/comms` is the one command, and it is deliberately a shim over `python3 -m comms.cli` so the module is the thing you can read. it answers `setup` (the plan per lane, in lane order, with the gate each one needs), `status` (every lane and whether it is open), `verify` and `receipts` (how a lane leaves `built`), `inbox` (what arrived, from the number's own inbox), `serve` (the catcher), `card` and `recognica` (the contact book), `say`, `reply`, `replies` and `mouths` (the outbound half), `queue` (what is still owed an answer, and the decision on one message), `limits` (each carrier's ceiling and what today has spent), and `doctor` (the reason beside the rung: which gate variables are set, which are missing, and which lane is one export from opening, non-zero when a gate is half set). the lane-specific verbs hang off the same command rather than spawning nine binaries: `join` and `audio` for meetings, `watch` for the monitoring lanes, `go-live` for the one lane that publishes, `signal` for the linked device, `signup` for what an account needs before it will answer.
 
 the modules are the ideas: `envelope.py` is the one shape and the refusal list, `gates.py` is the three signature schemes, `registry.py` finds folders instead of reading a list, `catcher.py` is the http routes and the store, `cards.py` is this repo's front door to the contact book, `signup.py` is what a carrier wants before it will talk, and `audio.py` is the microphone story per room.
 
@@ -215,6 +215,28 @@ ever sees.
 `bin/comms intake` prints the window, the count and the oldest key, for the operator asking why something did or
 did not land twice. the limit is the outbox's: one host, one file, `flock` across processes and nothing across
 machines.
+
+## a mouth has a ceiling
+
+every carrier here publishes a rate and enforces it by answering `429` until the window clears, or by
+suspending the bot outright. that did not matter while the mouth only planned requests, and it matters the
+first time something loops: a retry storm of our own making is the same spam to kakao as somebody else's.
+
+so `comms/limits.py` sits in front of `deliver`. each lane keeps two ceilings, a burst over seconds and a
+daily count that resets at `00:00` utc, both written beside the replies queue and updated under a lock so two
+senders cannot read the same number and both pass. a refusal names the ceiling it hit and how long the wait
+is, rather than letting the carrier answer for us.
+
+the numbers are the carriers' published ones, and every row says whether this tree read them: kakao is 200 a
+second and 1000 a day, telegram 30 a second overall, discord five message creates per five seconds per
+channel, slack about one a second per channel. whatsapp, line, viber, wechat and email have no per-message
+ceiling this tree has read, so they get no cap and say so, because inventing a number would refuse a send the
+carrier would have accepted.
+
+a request that never left gives its slot back: `deliver` refunds when the call fails to connect, so an outage
+does not eat the day's allowance, and a refund never goes below zero to hand out free quota. `bin/comms limits`
+prints every ceiling with what today has spent, `--lane` narrows it and `--reset <lane>` clears one. the limit
+is the outbox's: one host, one file, `flock` across processes and nothing across machines.
 
 ## the two rules every lane inherits
 

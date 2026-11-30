@@ -19,7 +19,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
-from comms import registry
+from comms import limits, registry
 
 # args maps the lane's own parameter names onto the four things a mouth knows: who, what, and the two
 # carriers that need a token or a subject. a value that is not one of those is passed as a literal.
@@ -162,10 +162,28 @@ def _normalise(lane, raw, context, env):
 
 
 def deliver(planned, env=None, opener=None, timeout=10):
-    """carry the plan out. an opener is injectable so the suite never touches a network."""
+    """carry the plan out. an opener is injectable so the suite never touches a network.
+
+    the carrier's ceiling is asked first, because a loop that finds out by collecting 429s has already
+    burned the allowance it was trying to stay inside. a request that never left gives its slot back.
+    """
     env = env if env is not None else os.environ
     if not planned.get("sendable"):
         return {"sent": False, "why": planned.get("why")}
+    lane = str(planned.get("lane") or "").strip().lower()
+    gate = limits.take(lane, env=env)
+    if not gate.get("ok"):
+        return {"sent": False, "lane": lane, "why": gate["why"], "quota": gate}
+    answer = _carry(planned, env, opener, timeout)
+    if not answer.get("sent"):
+        limits.refund(lane, env=env)
+        answer["quota_refunded"] = True
+    answer.setdefault("lane", lane)
+    answer["quota_used"] = limits.check(lane, env=env).get("used")
+    return answer
+
+
+def _carry(planned, env, opener, timeout):
     if planned["transport"] == "smtp":
         return _smtp(planned, env)
     request = urllib.request.Request(

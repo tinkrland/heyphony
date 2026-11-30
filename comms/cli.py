@@ -281,6 +281,21 @@ def cmd_replies(args):
     return 0
 
 
+def cmd_limits(args):
+    """what each ceiling costs, and how much of today is spent. no network, no send."""
+    from comms import limits
+    if args.reset:
+        said = limits.reset(args.reset)
+        _out(said)
+        return 0
+    rows = limits.report()
+    if args.lane:
+        rows = {k: v for k, v in rows.items() if k == args.lane.strip().lower()}
+    _out({"limits": rows, "no_ceiling": sorted(k for k, v in rows.items() if not v.get("burst") and not v.get("cap")),
+          "spent_today": {k: v.get("used") for k, v in rows.items() if v.get("used")}})
+    return 0
+
+
 def cmd_doctor(args):
     """the reason beside the rung: gate variable by variable, and what is one export away."""
     said = doctor.diagnose()
@@ -338,6 +353,9 @@ def build_parser():
     ca.add_argument("--merge", nargs=2, metavar=("KEEP", "DROP")); ca.add_argument("--confirm")
     ca.add_argument("--show"); ca.add_argument("--digest")
     ca.set_defaults(func=cmd_card)
+    li = sub.add_parser("limits", help="each carrier's ceiling, and what today has spent")
+    li.add_argument("--lane"); li.add_argument("--reset", metavar="LANE")
+    li.set_defaults(func=cmd_limits)
     mo = sub.add_parser("mouths", help="every lane, and either its mouth or the reason it has none")
     mo.set_defaults(func=cmd_mouths)
     sy = sub.add_parser("say", help="the request a lane would make for one message, and nothing sent unless --live")

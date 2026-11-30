@@ -2438,5 +2438,121 @@ class TestTheCatcherAcksARetryInsteadOfStoringIt(unittest.TestCase):
         self.assertEqual(len(stored), 1, "a retry is an ack, not a second message")
 
 
+class TestAMouthHasACeiling(unittest.TestCase):
+    """a carrier publishes a rate, enforces it with 429s or a suspension, and a loop finds out the hard way."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.env = {"HEYPHONY_LIMITS": self.dir}
+        from comms import limits, mouth
+        self.limits, self.mouth = limits, mouth
+
+    def test_the_burst_ceiling_refuses_and_names_the_wait(self):
+        self.assertTrue(self.limits.take("slack", env=self.env, now=1000)["ok"])
+        spent = self.limits.take("slack", env=self.env, now=1000)
+        self.assertFalse(spent["ok"])
+        self.assertEqual(spent["ceiling"], "burst")
+        self.assertIn("fits in 1s", spent["why"])
+        self.assertTrue(self.limits.take("slack", env=self.env, now=1001)["ok"])
+
+    def test_the_daily_ceiling_refuses_at_the_number_the_carrier_published(self):
+        for i in range(1000):
+            self.assertTrue(self.limits.take("kakaotalk", env=self.env, now=2000 + i * 2)["ok"])
+        spent = self.limits.take("kakaotalk", env=self.env, now=5000)
+        self.assertFalse(spent["ok"])
+        self.assertEqual(spent["ceiling"], "daily")
+        self.assertEqual(spent["cap"], 1000)
+        self.assertIn("00:00 utc", spent["why"])
+
+    def test_a_request_that_never_left_gives_its_slot_back(self):
+        self.limits.take("kakaotalk", env=self.env, now=1000)
+        self.limits.take("kakaotalk", env=self.env, now=1002)
+        self.assertEqual(self.limits.check("kakaotalk", env=self.env, now=1002)["used"], 2)
+        self.assertEqual(self.limits.refund("kakaotalk", env=self.env)["used"], 1)
+        for _ in range(5):
+            self.limits.refund("kakaotalk", env=self.env)
+        self.assertEqual(self.limits.check("kakaotalk", env=self.env, now=1002)["used"], 0,
+                         "a refund must never go below zero and hand out free allowance")
+
+    def test_the_day_rolls_and_the_count_goes_with_it(self):
+        for i in range(3):
+            self.limits.take("kakaotalk", env=self.env, now=1000 + i * 2)
+        self.assertEqual(self.limits.check("kakaotalk", env=self.env, now=1010)["used"], 3)
+        self.assertEqual(self.limits.check("kakaotalk", env=self.env, now=1010 + 86400)["used"], 0)
+
+    def test_a_lane_with_no_ceiling_read_is_never_refused(self):
+        said = self.limits.check("viber", env=self.env)
+        self.assertTrue(said["ok"])
+        self.assertFalse(said["verified"])
+        self.assertIn("not published as a rate", said["source"])
+
+    def test_the_numbers_say_whether_this_tree_read_them(self):
+        rows = self.limits.report(env=self.env)
+        self.assertTrue(rows["kakaotalk"]["verified"])
+        self.assertIn("200 sends a second", rows["kakaotalk"]["source"])
+        self.assertFalse(rows["line"]["verified"])
+        self.assertEqual(set(rows), set(self.limits.QUOTAS))
+
+    def test_the_count_is_shared_across_processes(self):
+        code = ("import sys;sys.path.insert(0,'.');from comms import limits;"
+                "print(limits.take('kakaotalk', env={'HEYPHONY_LIMITS': %r}, now=1000)['ok'])" % self.dir)
+        root = str(pathlib.Path(__file__).resolve().parents[1])
+        import subprocess
+        said = subprocess.run([sys.executable, "-B", "-c", code], cwd=root, capture_output=True, text=True)
+        self.assertIn("True", said.stdout)
+        self.assertEqual(self.limits.check("kakaotalk", env=self.env, now=1000)["used"], 1,
+                         "a second process read a different number")
+
+    def test_deliver_refuses_without_calling_the_carrier(self):
+        calls = []
+        self.limits.take("slack", env=self.env, now=time.time())
+        planned = self.mouth.plan("slack", to="C1", text="hi", env={"SLACK_BOT_TOKEN": "t"})
+        self.assertTrue(planned["sendable"])
+        said = self.mouth.deliver(planned, env={**self.env, "SLACK_BOT_TOKEN": "t"},
+                                  opener=lambda *a, **k: calls.append(a))
+        self.assertFalse(said["sent"])
+        self.assertEqual(calls, [], "the quota was spent and the carrier was still called")
+        self.assertEqual(said["quota"]["ceiling"], "burst")
+
+    def test_a_failed_send_refunds_and_a_good_one_counts(self):
+        env = {**self.env, "SLACK_BOT_TOKEN": "t"}
+        planned = self.mouth.plan("slack", to="C1", text="hi", env=env)
+
+        def boom(*a, **k):
+            raise urllib.error.URLError("no route")
+
+        said = self.mouth.deliver(planned, env=env, opener=boom)
+        self.assertFalse(said["sent"])
+        self.assertTrue(said.get("quota_refunded"))
+        self.assertEqual(self.limits.check("slack", env=env)["used"], 0)
+
+        class Answer:
+            status = 200
+
+            def read(self):
+                return b'{"ok":true}'
+
+        good = self.mouth.deliver(planned, env=env, opener=lambda *a, **k: Answer())
+        self.assertTrue(good["sent"])
+        self.assertEqual(good["quota_used"], 1)
+
+    def test_the_command_prints_the_ceilings_and_what_is_spent(self):
+        from comms import cli
+        self.limits.take("kakaotalk", env=self.env, now=time.time())
+        with unittest.mock.patch.dict(os.environ, self.env):
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                code = cli.main(["limits"])
+        said = json.loads(buffer.getvalue())
+        self.assertEqual(code, 0)
+        self.assertEqual(said["spent_today"].get("kakaotalk"), 1)
+        self.assertIn("viber", said["no_ceiling"])
+
+    def test_the_page_says_which_numbers_were_read(self):
+        page = (pathlib.Path(__file__).resolve().parents[1] / "readme.md").read_text()
+        self.assertIn("a mouth has a ceiling", page)
+        self.assertIn("1000", page)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
