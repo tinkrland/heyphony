@@ -7,7 +7,7 @@ import argparse
 import json
 import sys
 
-from comms import envelope, registry
+from comms import doctor, envelope, registry
 
 
 def _out(obj):
@@ -186,8 +186,10 @@ def cmd_card(args):
 
 
 def cmd_doctor(args):
-    _out({"lanes": registry.states(), "refused": envelope.REFUSED,
-          "note": "a lane with credentials and no live message is designed, not verified"})
+    """the reason beside the rung: gate variable by variable, and what is one export away."""
+    said = doctor.diagnose()
+    _out(said)
+    return doctor.exit_code(said)
 
 
 def build_parser():

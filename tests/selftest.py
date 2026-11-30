@@ -533,6 +533,15 @@ class TestTheCatcherStoresWhatItVerifies(unittest.TestCase):
         self.assertEqual(status, 404, body)
         self.assertEqual(stored, [])
 
+    def test_a_wrong_route_answers_and_does_not_reset_the_connection(self):
+        """a 404 with the body still unread in the socket reaches the client as a reset, and senders retry."""
+        base, stored = self.serve({"SLACK_SIGNING_SECRET": "s3"})
+        big = json.dumps({"padding": "x" * 200_000})
+        for _ in range(3):
+            status, body = self.post(f"{base}/myspace", big)
+            self.assertEqual(status, 404, body)
+        self.assertEqual(stored, [])
+
     def test_the_catcher_answers_which_lanes_it_knows(self):
         base, _ = self.serve({})
         with urllib.request.urlopen(f"{base}/", timeout=5) as answer:
@@ -1029,6 +1038,90 @@ class TestAReceiptIsHowALaneLeavesBuilt(unittest.TestCase):
         self.assertIn("bin/comms verify", page)
         self.assertIn("earned by a receipt", page)
         self.assertIn("drops back to", page)
+
+
+class TestTheDoctorNamesTheReason(unittest.TestCase):
+    """`status` says closed for two different machines. doctor is the one that tells them apart."""
+
+    def setUp(self):
+        import types
+        from comms import doctor, number
+        self.doctor = doctor
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.env = {"HEYPHONY_RECEIPTS": self.tmp.name}
+        self.rows = [{"id": "wa-1", "channel": "whatsapp", "sender": "+1555", "direction": "in",
+                      "body": "hi", "at": 100}]
+        stub = types.SimpleNamespace(read=lambda path=None: list(self.rows))
+        self._orig = number.inbox
+        number.inbox = lambda: stub
+        self.addCleanup(lambda: setattr(number, "inbox", self._orig))
+
+    def _kinds(self, said):
+        return {(f["lane"], f["kind"]) for f in said["findings"]}
+
+    def test_an_empty_machine_is_thirteen_closed_lanes_and_no_findings(self):
+        said = self.doctor.diagnose(env={})
+        self.assertEqual(said["summary"]["lanes"], 13)
+        self.assertEqual(said["summary"]["rungs"], {"closed": 13})
+        self.assertEqual(said["findings"], [], "nothing is set, so nothing is half set")
+        self.assertEqual(self.doctor.exit_code(said), 0)
+
+    def test_one_variable_set_is_half_open_and_says_which_one_is_missing(self):
+        said = self.doctor.diagnose(env={"TELEGRAM_BOT_TOKEN": "t"})
+        self.assertIn(("telegram", "half-open"), self._kinds(said))
+        finding = next(f for f in said["findings"] if f["lane"] == "telegram")
+        self.assertIn("TELEGRAM_WEBHOOK_SECRET", finding["says"])
+        self.assertIn("1 of 2", finding["says"])
+        self.assertEqual(self.doctor.exit_code(said), 1, "a half-open gate is a fix, not a state")
+
+    def test_a_fully_set_lane_is_open_and_not_a_finding(self):
+        said = self.doctor.diagnose(env={"WAHA_HMAC_KEY": "k"})
+        self.assertTrue(said["lanes"]["whatsapp"]["open"])
+        self.assertNotIn("whatsapp", {f["lane"] for f in said["findings"]})
+        self.assertEqual(said["summary"]["open"], ["whatsapp"])
+
+    def test_the_nearest_lane_is_the_one_with_fewest_missing(self):
+        # wechat is one of three and line is one of two, so the counts differ and a wrong sort shows up
+        said = self.doctor.diagnose(env={"WECOM_TOKEN": "a", "LINE_CHANNEL_SECRET": "c"})
+        self.assertEqual(said["summary"]["nearest"]["lane"], "line")
+        self.assertEqual(said["summary"]["nearest"]["missing"], ["LINE_CHANNEL_ACCESS_TOKEN"])
+
+    def test_a_receipt_whose_message_vanished_is_named_rather_than_silently_demoted(self):
+        receipts.record("whatsapp", "wa-1", "~/proof/wa.png", env=self.env, known=set(registry.lanes()))
+        self.rows.clear()
+        said = self.doctor.diagnose(env={"WAHA_HMAC_KEY": "k", **self.env})
+        self.assertIn(("whatsapp", "stale-receipt"), self._kinds(said))
+        self.assertEqual(said["lanes"]["whatsapp"]["state"], "built")
+        self.assertEqual(self.doctor.exit_code(said), 0, "evidence expiring is a fact, not a misconfiguration")
+
+    def test_a_receipt_that_still_holds_reads_verified_and_is_not_a_finding(self):
+        receipts.record("whatsapp", "wa-1", "~/proof/wa.png", env=self.env, known=set(registry.lanes()))
+        said = self.doctor.diagnose(env={"WAHA_HMAC_KEY": "k", **self.env})
+        self.assertEqual(said["lanes"]["whatsapp"]["state"], "verified")
+        self.assertNotIn(("whatsapp", "stale-receipt"), self._kinds(said))
+
+    def test_a_lane_with_no_gate_is_a_door_that_was_never_fitted(self):
+        said = self.doctor.diagnose(env={}, lanes={"x": {"name": "x", "state": "built", "gate": ()}})
+        self.assertIn(("x", "ungated"), self._kinds(said))
+        self.assertEqual(self.doctor.exit_code(said), 1)
+
+    def test_two_lanes_on_one_variable_is_a_note_and_not_a_failure(self):
+        said = self.doctor.diagnose(env={"ZOOM_SDK_KEY": "k", "ZOOM_SDK_SECRET": "s"})
+        shared = [f for f in said["findings"] if f["kind"] == "shared-gate"]
+        for finding in shared:
+            self.assertIn(finding["says"], ("ZOOM_SDK_KEY", "ZOOM_SDK_SECRET"))
+        self.assertEqual(self.doctor.exit_code(said), 0, "a shared variable is a note, and notes do not fail")
+
+    def test_the_verb_prints_json_and_returns_the_code(self):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer), unittest.mock.patch.dict(
+                os.environ, {"TELEGRAM_BOT_TOKEN": "t"}, clear=True):
+            code = comms_cli.main(["doctor"])
+        said = json.loads(buffer.getvalue())
+        self.assertEqual(code, 1)
+        self.assertIn("findings", said)
+        self.assertEqual(said["summary"]["fixes"], 1)
 
 
 if __name__ == "__main__":

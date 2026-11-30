@@ -84,12 +84,15 @@ def make_handler(path=None, env=None):
 
         def do_POST(self):
             route = self.path.rstrip("/").lstrip("/") or "email"
+            # the body is drained before any routing decision. answering with unread bytes still in the socket
+            # makes the kernel reset the connection, and the sender sees a broken pipe instead of the 404 it
+            # was just given, then retries. a wrong path is a cheap answer, a reset is an expensive one.
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = (self.rfile.read(length) if length else b"{}").decode("utf-8", "replace")
             channel = ROUTES.get(route)
             if not channel:
                 self._reply(404, {"error": f"no such lane: {route}"})
                 return
-            length = int(self.headers.get("Content-Length") or 0)
-            raw = (self.rfile.read(length) if length else b"{}").decode("utf-8", "replace")
             headers = {k.lower(): v for k, v in self.headers.items()}
             if channel == "telegram":
                 # telegram's lane owns its own header gate, whitelist and group refusal
