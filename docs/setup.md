@@ -45,18 +45,36 @@ and the rail signal needs: `bin/heyphony get signal` for the flow (the android s
 
 ## then whichever lanes you actually want
 
-each folder's readme carries its own gate and its own proof. the short version:
+each folder's readme carries its own gate and its own proof. the block below is generated from the
+`LANE` dicts by `bin/comms exports`, and a test fails if this page and the tree disagree, which is how
+this list came to be missing five lanes:
 
+<!-- exports:begin -->
 ```
-export CARLYEMAIL_SIGNING_SECRET=...   # email,   /email
-export PHOTON_SIGNING_SECRET=...       # imessage, /imessage
-export WAHA_HMAC_KEY=...               # whatsapp, /whatsapp
-export SLACK_SIGNING_SECRET=...        # slack,    /slack
-export DISCORD_BOT_TOKEN=...           # watch
-export ZOOM_SDK_KEY=... ZOOM_SDK_SECRET=...   # meetings
-export LIVEKIT_URL=... LIVEKIT_API_KEY=...    # meetings audio
-export TWITCH_CLIENT_ID=...            # streaming, api only; the go-live press stays a human's
+export DISCORD_BOT_TOKEN=...          # discord    /discord
+export CARLYEMAIL_SIGNING_SECRET=...  # email      /email
+export HEYPHONY_MAIL_SECRET=...       # email      /email
+export PHOTON_SIGNING_SECRET=...      # imessage   /imessage
+export KAKAO_BOT_TOKEN=...            # kakaotalk  /kakaotalk
+export KAKAO_WEBHOOK_SECRET=...       # kakaotalk  /kakaotalk
+export LINE_CHANNEL_SECRET=...        # line       /line
+export LINE_CHANNEL_ACCESS_TOKEN=...  # line       /line
+export ZOOM_SDK_KEY=...               # meetings   /meetings
+export ZOOM_SDK_SECRET=...            # meetings   /meetings
+export SIGNAL_CLI_URL=...             # signal     /signal
+export SLACK_SIGNING_SECRET=...       # slack      /slack
+export TWITCH_CLIENT_ID=...           # streaming  /streaming
+export KICK_STREAM_KEY=...            # streaming  /streaming
+export TELEGRAM_BOT_TOKEN=...         # telegram   /telegram
+export TELEGRAM_WEBHOOK_SECRET=...    # telegram   /telegram
+export VIBER_AUTH_TOKEN=...           # viber      /viber
+export VIBER_WEBHOOK_SECRET=...       # viber      /viber
+export WECOM_TOKEN=...                # wechat     /wechat
+export WECOM_ENCODING_AES_KEY=...     # wechat     /wechat
+export WECOM_ROBOT_KEY=...            # wechat     /wechat
+export WAHA_HMAC_KEY=...              # whatsapp   /whatsapp
 ```
+<!-- exports:end -->
 
 `bin/comms serve --port 8098` catches the webhook lanes and stores every message as one envelope in the shared inbox. `bin/comms join --platform zoom --meeting N`, `bin/comms signal --path link-device`, `bin/comms go-live --platform twitch` return the plan for their lane instead of performing it, which is the point: an agent reads the plan, a person keeps the last press.
 

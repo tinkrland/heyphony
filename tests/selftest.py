@@ -27,7 +27,7 @@ import urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from comms import cards as cardbook
-from comms import catcher, envelope, gates, registry
+from comms import catcher, envelope, exports, gates, registry
 from comms import cli as comms_cli
 from comms.recognica import cards as recognica_cards, roles as recognica_roles
 
@@ -854,6 +854,63 @@ class TestTheFourNewLanes(unittest.TestCase):
         page = (ROOT / "readme.md").read_text()
         for name in ("line", "viber", "wechat", "kakaotalk"):
             self.assertIn(f"`{name}`", page)
+
+
+class TestTheSetupPageIsGeneratedRatherThanTyped(unittest.TestCase):
+    """the page listed eight gates by hand while the tree had thirteen lanes, so five lanes had no line."""
+
+    def setUp(self):
+        self.page = (ROOT / "docs" / "setup.md").read_text()
+
+    def test_the_page_carries_the_block_the_registry_generates(self):
+        carried = exports.embedded(self.page)
+        self.assertIsNotNone(carried, "the markers around the export block are gone")
+        self.assertEqual(carried, exports.block(),
+                         "the page's export block is not what the lanes produce; run bin/comms exports")
+
+    def test_both_markers_are_there_and_in_order(self):
+        self.assertIn(exports.BEGIN, self.page)
+        self.assertIn(exports.END, self.page)
+        self.assertLess(self.page.index(exports.BEGIN), self.page.index(exports.END))
+
+    def test_every_gate_variable_of_every_lane_has_a_line(self):
+        for name, spec in registry.lanes().items():
+            for variable in envelope.gates(spec):
+                self.assertIn(variable, self.page, f"{name} is gated by {variable} and the setup page never says so")
+
+    def test_the_five_lanes_that_were_missing_are_named(self):
+        for name in ("line", "viber", "wechat", "kakaotalk", "telegram"):
+            self.assertIn(f"export ", self.page)
+            self.assertIn(name, exports.block(), f"{name} has no gate in the generated block")
+        for name in ("LINE_CHANNEL_SECRET", "VIBER_AUTH_TOKEN", "WECOM_TOKEN",
+                     "KAKAO_BOT_TOKEN", "TELEGRAM_BOT_TOKEN"):
+            self.assertIn(name, self.page)
+
+    def test_the_block_has_one_line_per_variable_and_no_duplicates(self):
+        rows = exports.rows()
+        self.assertEqual(len({row["variable"] for row in rows}), len(rows))
+        self.assertEqual(len(exports.block().splitlines()), len(rows))
+        for row in rows:
+            self.assertEqual(row["route"], f"/{row['lane']}")
+
+    def test_the_command_prints_the_same_block(self):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            import comms.cli as cli
+            code = cli.main(["exports"])
+        said = json.loads(buffer.getvalue())
+        self.assertEqual(code, 0)
+        self.assertEqual(said["block"], exports.block())
+        self.assertEqual(said["lines"], len(said["rows"]))
+
+    def test_the_intro_counts_the_lanes_it_has(self):
+        words = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+                 "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+                 "fifteen": 15}
+        found = re.search(r"that is what lives here: (\w+) lanes, one envelope", (ROOT / "readme.md").read_text())
+        self.assertIsNotNone(found, "the intro stopped counting the lanes")
+        self.assertEqual(words[found.group(1).lower()], len(registry.lanes()),
+                         "the intro counts a different number of lanes than the tree has")
 
 
 if __name__ == "__main__":

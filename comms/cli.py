@@ -33,6 +33,13 @@ def cmd_setup(args):
     _out(setup_payload(args.lane))
 
 
+def cmd_exports(args):
+    """the block docs/setup.md embeds, so a person can paste it without trusting the page."""
+    from comms import exports
+    text = exports.block()
+    _out({"block": text, "lines": len(text.splitlines()), "rows": exports.rows()})
+
+
 def cmd_status(args):
     _out({"lanes": registry.states(), "reachable": registry.reachable()})
 
@@ -169,6 +176,8 @@ def build_parser():
     p.add_argument("--setup", action="store_true")
     sub = p.add_subparsers(dest="cmd")
     s = sub.add_parser("setup"); s.add_argument("--lane"); s.set_defaults(func=cmd_setup)
+    ex = sub.add_parser("exports", help="the export block the setup page embeds, generated from the lanes")
+    ex.set_defaults(func=cmd_exports)
     st = sub.add_parser("status"); st.set_defaults(func=cmd_status)
     i = sub.add_parser("inbox"); i.add_argument("--lane"); i.add_argument("--since", type=float)
     i.set_defaults(func=cmd_inbox)

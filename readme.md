@@ -2,7 +2,7 @@
 
 *turn one number into the rest of the stack: every carrier people already use, in one place an agent can read*
 
-this branch is the omnichannel half of heyphony, and it exists because a number is not a conversation. the number is one rail: somebody calls it, somebody texts it, and heyphony on `main` makes that handleable by a process. everything else people actually reach each other on is not the number, and that is what lives here: nine lanes, one envelope, and a catcher that verifies a signature before it parses anything.
+this branch is the omnichannel half of heyphony, and it exists because a number is not a conversation. the number is one rail: somebody calls it, somebody texts it, and heyphony on `main` makes that handleable by a process. everything else people actually reach each other on is not the number, and that is what lives here: thirteen lanes, one envelope, and a catcher that verifies a signature before it parses anything.
 
 if you are looking for the number, the inbox, the call log or the install, you are on the wrong branch. `main` holds all of that, and this branch depends on it rather than the other way around.
 
