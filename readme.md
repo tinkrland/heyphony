@@ -23,6 +23,10 @@ one folder per carrier, because a carrier is the unit of anything that can be do
 | `discord` | gateway websocket, rest for replies | guild events and mentions, read only until addressed | `DISCORD_BOT_TOKEN` | built |
 | `meetings` | a browser in a spawnable, plus livekit for the audio | the room: speech, chat, transcript | `ZOOM_SDK_KEY`, `ZOOM_SDK_SECRET` | built |
 | `streaming` | rtmp ingest, obs for scenes | chat, where the platform's api allows reading it | `TWITCH_CLIENT_ID`, `KICK_STREAM_KEY` | built |
+| `line` | line messaging api | `x-line-signature` hmac over the raw body, then one envelope per message event | `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN` | built |
+| `viber` | viber rest bot api | a path secret and a sender whitelist, because viber signs nothing | `VIBER_AUTH_TOKEN`, `VIBER_WEBHOOK_SECRET` | built |
+| `wechat` | wecom (wechat work) | sha1 over the encrypted body, then aes-256-cbc | `WECOM_TOKEN`, `WECOM_ENCODING_AES_KEY`, `WECOM_ROBOT_KEY` | built |
+| `kakaotalk` | kakaotalk | none: a personal account has no api and the business products are broadcasts | `KAKAO_REST_API_KEY`, `KAKAO_SENDER_KEY` | refused |
 
 two of those are not webhooks and the difference is worth keeping straight. the meetings lane joins a room instead of waiting for a post: zoom, google meet and teams, with livekit carrying the audio and screen sharing as the second rail, because a meeting is the one place the agent has to be present rather than reachable. the rcs fallback rides beside imessage as the floor under it, and streaming is the only lane that publishes, which is why a human presses go-live rather than a schedule.
 

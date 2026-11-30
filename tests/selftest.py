@@ -58,7 +58,9 @@ def lane(name):
 class TestOneEnvelopeManyCarriers(unittest.TestCase):
     def test_every_lane_closes_when_its_gate_is_unset(self):
         for name, spec in registry.lanes().items():
-            self.assertEqual(envelope.state_for(spec, env={})["state"], "closed", name)
+            # a refused lane has no gate to set, so it can never be closed: the rung is the reason
+            want = "refused" if spec.get("state") == "refused" else "closed"
+            self.assertEqual(envelope.state_for(spec, env={})["state"], want, name)
 
     def test_the_envelope_is_one_shape_whichever_folder_sent_it(self):
         a = envelope.envelope("whatsapp", sender="+1", body="hi", at=1, id="a")
@@ -432,7 +434,8 @@ class TestTheOneCommand(unittest.TestCase):
             states = registry.states()
         self.assertTrue(states, "the registry found no lanes at all")
         for name, row in states.items():
-            self.assertEqual(row["state"], "closed", f"{name} opened itself with no secret set")
+            want = "refused" if registry.lanes()[name].get("state") == "refused" else "closed"
+            self.assertEqual(row["state"], want, f"{name} opened itself with no secret set")
 
 
 
@@ -551,6 +554,10 @@ class TestTheLadderHasARungForBuiltWork(unittest.TestCase):
 
     def test_a_lane_that_ships_code_can_say_so(self):
         for name, spec in registry.lanes().items():
+            if spec["state"] == "refused":
+                # the rung exists for exactly this: a carrier with no door, and the blocker named in the evidence
+                self.assertTrue(spec.get("evidence"), f"{name} is refused with no blocker beside it")
+                continue
             self.assertEqual(spec["state"], "built",
                              f"{name} ships its gate and its intake; if that changes, say which rung it fell to")
             self.assertTrue(spec.get("evidence"), f"{name} claims a rung with no evidence beside it")
@@ -637,6 +644,151 @@ class TestTheReadmesCannotDrift(unittest.TestCase):
 
 
 
+
+
+class TestTheFourNewLanes(unittest.TestCase):
+    """line, viber, wecom and the refusal: three carriers that have a door and one that does not."""
+
+    def setUp(self):
+        from comms import registry
+        self.registry = registry
+        self.line = registry._load("line")
+        self.viber = registry._load("viber")
+        self.wechat = registry._load("wechat")
+        self.kakao = registry._load("kakaotalk")
+
+    def test_line_checks_the_body_it_received_and_not_a_re_encoding(self):
+        secret = "8c570fa6dd201bb328f1c1eac23a96d8"
+        body = '{"destination":"U8e742f61d673b39c7fff3cecb7536ef0","events":[]}'
+        # the worked example on line's own page, so this is their number and not ours
+        self.assertEqual(self.line.sign(secret, body), "GhRKmvmHys4Pi8DxkF4+EayaH0OqtJtaZxgTD9fMDLs=")
+
+    def test_line_refuses_a_body_that_changed_after_signing(self):
+        env = {"LINE_CHANNEL_SECRET": "s", "LINE_ALLOWED_USERS": "U1"}
+        signed = self.line.sign("s", '{"events":[]}')
+        ok, why = self.line.verify({"x-line-signature": signed}, '{"events": [ ]}', env)
+        self.assertFalse(ok, "whitespace is a change to the bytes, and line signs bytes")
+        self.assertIn("does not match", why)
+
+    def test_line_stores_a_person_and_refuses_a_room(self):
+        env = {"LINE_CHANNEL_SECRET": "s", "LINE_ALLOWED_USERS": "U1"}
+        event = {"destination": "bot", "events": [{"type": "message", "webhookEventId": "w1", "timestamp": 1,
+                                                   "replyToken": "rt", "source": {"type": "user", "userId": "U1"},
+                                                   "message": {"type": "text", "id": "m1", "text": "hello"}}]}
+        raw = json.dumps(event)
+        said = self.line.handle(raw, {"x-line-signature": self.line.sign("s", raw)}, env)
+        self.assertEqual(said["status"], 200)
+        self.assertEqual(said["body"]["envelope"]["body"], "hello")
+        room = {"destination": "bot", "events": [{"type": "message", "webhookEventId": "w2",
+                                                  "source": {"type": "group", "groupId": "G", "userId": "U1"},
+                                                  "message": {"type": "text", "id": "m2", "text": "hi"}}]}
+        raw2 = json.dumps(room)
+        said2 = self.line.handle(raw2, {"x-line-signature": self.line.sign("s", raw2)}, env)
+        self.assertEqual(said2["status"], 403)
+        self.assertIn("group", said2["body"]["error"])
+
+    def test_line_prefers_the_reply_token_and_falls_back_to_a_push(self):
+        env = {"LINE_CHANNEL_ACCESS_TOKEN": "t"}
+        with_token = self.line.reply_plan("U1", "hi", reply_token="rt", env=env)
+        self.assertIn("/reply", with_token["url"])
+        self.assertEqual(with_token["body"]["replyToken"], "rt")
+        without = self.line.reply_plan("U1", "hi", env=env)
+        self.assertIn("/push", without["url"])
+        self.assertEqual(without["body"]["to"], "U1")
+
+    def test_viber_says_out_loud_that_its_callbacks_are_unsigned(self):
+        env = {"VIBER_AUTH_TOKEN": "t", "VIBER_WEBHOOK_SECRET": "s3cret"}
+        ok, why = self.viber.verify({}, "s3cret", env)
+        self.assertTrue(ok)
+        self.assertIn("signs nothing", why)
+        self.assertFalse(self.viber.verify({}, "wrong", env)[0])
+
+    def test_viber_will_not_open_without_a_path_secret(self):
+        ok, why = self.viber.verify({}, "", {"VIBER_AUTH_TOKEN": "t"})
+        self.assertFalse(ok)
+        self.assertIn("open door", why)
+
+    def test_viber_stores_a_subscriber_and_refuses_a_stranger(self):
+        env = {"VIBER_AUTH_TOKEN": "t", "VIBER_WEBHOOK_SECRET": "s", "VIBER_ALLOWED_USERS": "u1"}
+        callback = {"event": "message", "timestamp": 1, "message_token": 9,
+                    "sender": {"id": "u1", "name": "someone"}, "message": {"type": "text", "text": "hello"}}
+        said = self.viber.handle(json.dumps(callback), {}, env, path="s")
+        self.assertEqual(said["status"], 200)
+        self.assertEqual(said["body"]["envelope"]["body"], "hello")
+        callback["sender"]["id"] = "stranger"
+        self.assertEqual(self.viber.handle(json.dumps(callback), {}, env, path="s")["status"], 403)
+
+    def test_viber_answers_the_availability_probe_without_storing_anything(self):
+        env = {"VIBER_AUTH_TOKEN": "t", "VIBER_WEBHOOK_SECRET": "s"}
+        said = self.viber.handle(json.dumps({"event": "webhook", "timestamp": 1, "message_token": 2}), {}, env, path="s")
+        self.assertEqual(said["status"], 200)
+        self.assertNotIn("envelope", said["body"])
+
+    def test_viber_send_carries_the_token_in_a_header(self):
+        plan = self.viber.reply_plan("u1", "hi", env={"VIBER_AUTH_TOKEN": "t"})
+        self.assertEqual(plan["header"], ("X-Viber-Auth-Token", "t"))
+        self.assertEqual(plan["body"]["receiver"], "u1")
+
+    def test_wecom_signs_over_four_parts_sorted(self):
+        import hashlib
+        # sorted as strings, so a nonce of 9 sorts before a timestamp of 13500001234
+        expected = hashlib.sha1("".join(sorted(["tok", "13500001234", "9", "cipher"])).encode()).hexdigest()
+        self.assertEqual(self.wechat.sign("tok", "13500001234", "9", "cipher"), expected)
+
+    def test_wecom_round_trips_its_own_cipher(self):
+        key = "a" * 43
+        inner = "<xml><MsgType>text</MsgType><Content>parcel</Content><FromUserName>u1</FromUserName></xml>"
+        cipher = self.wechat.encrypt(key, inner, "corp1")
+        message, receive_id = self.wechat.decrypt(key, cipher)
+        self.assertEqual(message, inner)
+        self.assertEqual(receive_id, "corp1")
+
+    def test_wecom_refuses_a_body_signed_with_another_token(self):
+        env = {"WECOM_TOKEN": "tok", "WECOM_ENCODING_AES_KEY": "a" * 43}
+        inner = "<xml><MsgType>text</MsgType><Content>hi</Content></xml>"
+        cipher = self.wechat.encrypt("a" * 43, inner, "corp1")
+        body = f"<xml><Encrypt><![CDATA[{cipher}]]></Encrypt></xml>"
+        good = {"msg_signature": self.wechat.sign("tok", "1", "n", cipher), "timestamp": "1", "nonce": "n"}
+        self.assertEqual(self.wechat.handle(body, {}, env, query=good)["status"], 200)
+        bad = dict(good, msg_signature=self.wechat.sign("other", "1", "n", cipher))
+        self.assertEqual(self.wechat.handle(body, {}, env, query=bad)["status"], 401)
+
+    def test_wecom_stores_a_text_and_labels_anything_else(self):
+        inner = "<xml><MsgType>image</MsgType><FromUserName>u1</FromUserName></xml>"
+        self.assertFalse(self.wechat.normalize(inner)["ok"])
+        inner = "<xml><MsgType>text</MsgType><Content>hi</Content><FromUserName>u1</FromUserName><MsgId>7</MsgId></xml>"
+        said = self.wechat.normalize(inner, "corp1")
+        self.assertTrue(said["ok"])
+        self.assertEqual(said["envelope"]["id"], "wechat:7")
+
+    def test_wecom_url_verification_answers_with_plaintext(self):
+        env = {"WECOM_ENCODING_AES_KEY": "a" * 43}
+        echo = self.wechat.encrypt("a" * 43, "echo-1234", "corp1")
+        said = self.wechat.verify_url("tok", self.wechat.sign("tok", "1", "n", echo), "1", "n", echo, env=env)
+        self.assertEqual(said["status"], 200)
+        self.assertEqual(said["plain"], "echo-1234")
+
+    def test_the_robot_key_is_the_outbound_half(self):
+        self.assertFalse(self.wechat.reply_plan("hi", env={})["sendable"])
+        plan = self.wechat.reply_plan("hi", env={"WECOM_ROBOT_KEY": "k"})
+        self.assertIn("key=k", plan["url"])
+        self.assertEqual(plan["body"]["text"]["content"], "hi")
+
+    def test_kakaotalk_is_refused_with_its_blockers_and_not_a_401(self):
+        said = self.kakao.handle("", {})
+        self.assertEqual(said["status"], 503, "a refusal is not a misconfiguration")
+        self.assertGreaterEqual(len(said["body"]["blockers"]), 3)
+        self.assertTrue(said["body"]["unlocks"])
+        self.assertEqual(self.kakao.LANE["state"], "refused")
+        self.assertIn("no api", self.kakao.LANE["evidence"])
+
+    def test_the_four_lanes_are_in_the_registry_and_the_root_table(self):
+        names = set(self.registry.folders())
+        for name in ("line", "viber", "wechat", "kakaotalk"):
+            self.assertIn(name, names)
+        page = (ROOT / "readme.md").read_text()
+        for name in ("line", "viber", "wechat", "kakaotalk"):
+            self.assertIn(f"`{name}`", page)
 
 
 if __name__ == "__main__":
