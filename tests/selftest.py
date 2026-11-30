@@ -1432,5 +1432,171 @@ class TestEveryLaneIsAccountedForAtTheDoor(unittest.TestCase):
         self.assertIn("no_route", page)
 
 
+class TestOneMouthThirteenCarriers(unittest.TestCase):
+    """intake was one shape already. this is the other direction: a lane and a target in, one request out."""
+
+    def setUp(self):
+        from comms import mouth
+        self.mouth = mouth
+
+    def test_every_lane_has_a_mouth_or_a_reason_and_never_both(self):
+        from comms import registry
+        rows = self.mouth.mouths()
+        for name in registry.folders():
+            self.assertIn(name, rows, f"{name} is a lane and the mouth inventory forgot it")
+            row = rows[name]
+            self.assertTrue(row["mouth"] or row.get("why"), f"{name} has neither a mouth nor a reason")
+            self.assertFalse(row["mouth"] and row.get("why"), f"{name} claims both")
+
+    def test_a_mouth_is_a_plan_the_lane_already_owns(self):
+        """the mouth asks the lane rather than reimplementing its api, so the lane's own rules apply."""
+        for lane, row in self.mouth.MOUTHS.items():
+            if row["plan"]:
+                from comms import registry
+                module = registry._load(lane)
+                self.assertTrue(hasattr(module, row["plan"]), f"{lane} names {row['plan']} and has no such function")
+
+    def test_line_is_a_push_with_the_token_in_a_header(self):
+        said = self.mouth.plan("line", to="U1", text="hi", env={"LINE_CHANNEL_ACCESS_TOKEN": "t"})
+        self.assertTrue(said["sendable"])
+        self.assertEqual(said["transport"], "http")
+        self.assertEqual(said["url"], "https://api.line.me/v2/bot/message/push")
+        self.assertEqual(said["headers"]["Authorization"], "Bearer t")
+        self.assertEqual(said["body"]["to"], "U1")
+
+    def test_telegram_and_slack_are_rest_calls_with_a_built_url(self):
+        tg = self.mouth.plan("telegram", to="77", text="hi", env={"TELEGRAM_BOT_TOKEN": "abc"})
+        self.assertEqual(tg["transport"], "rest")
+        self.assertEqual(tg["url"], "https://api.telegram.org/botabc/sendMessage")
+        self.assertEqual(tg["body"], {"chat_id": "77", "text": "hi"})
+        sl = self.mouth.plan("slack", to="C1", text="hi", env={"SLACK_BOT_TOKEN": "xoxb"})
+        self.assertEqual(sl["url"], "https://slack.com/api/chat.postMessage")
+        self.assertEqual(sl["headers"]["Authorization"], "Bearer xoxb")
+
+    def test_discord_needs_to_have_been_addressed_and_sends_content(self):
+        env = {"DISCORD_BOT_TOKEN": "d"}
+        self.assertFalse(self.mouth.plan("discord", to="C9", text="hi", env=env)["sendable"])
+        said = self.mouth.reply_to({"channel": "discord", "thread": "C9", "sender": "sam"}, "hi", env=env)
+        self.assertTrue(said["sendable"])
+        self.assertEqual(said["url"], "https://discord.com/api/v10/channels/C9/messages")
+        self.assertEqual(said["body"], {"content": "hi"})
+        self.assertEqual(said["headers"]["Authorization"], "Bot d")
+
+    def test_kakaotalk_without_a_callback_token_says_what_carries_one(self):
+        env = {"KAKAO_BOT_TOKEN": "k"}
+        said = self.mouth.plan("kakaotalk", text="hi", env=env)
+        self.assertFalse(said["sendable"])
+        self.assertIn("callback token", said["why"])
+        fresh = self.mouth.plan("kakaotalk", text="hi", token="cb", env=env)
+        self.assertEqual(fresh["url"], "https://kapi.kakao.com/v1/bot/callback")
+        self.assertEqual(fresh["headers"]["X-Bot-Callback-Token"], "cb")
+
+    def test_email_is_smtp_and_the_reply_carries_the_subject(self):
+        said = self.mouth.reply_to({"channel": "email", "sender": "a@b.c", "subject": "hello"},
+                                   "hi", env={"SMTP_URL": "smtp://u:p@mail.example:587"})
+        self.assertEqual(said["transport"], "smtp")
+        self.assertEqual(said["mail"], {"to": "a@b.c", "subject": "re: hello", "body": "hi"})
+        self.assertIn("SMTP_URL", self.mouth.plan("email", to="a@b.c", text="hi", env={})["why"])
+
+    def test_whatsapp_leaves_on_the_session_the_human_uses(self):
+        said = self.mouth.plan("whatsapp", to="9199@c.us", text="hi",
+                               env={"WAHA_URL": "http://waha:3000/", "WAHA_API_KEY": "k"})
+        self.assertEqual(said["url"], "http://waha:3000/api/sendText")
+        self.assertEqual(said["headers"]["X-Api-Key"], "k")
+        self.assertEqual(said["body"]["chatId"], "9199@c.us")
+        self.assertIn("WAHA_URL", self.mouth.plan("whatsapp", to="x", text="hi", env={})["why"])
+
+    def test_a_closed_lane_names_the_secret_it_is_missing(self):
+        said = self.mouth.plan("line", to="U1", text="hi", env={})
+        self.assertFalse(said["sendable"])
+        self.assertIn("LINE_CHANNEL_ACCESS_TOKEN", said["why"])
+
+    def test_an_empty_reply_and_an_unknown_lane_are_both_refused(self):
+        self.assertIn("empty", self.mouth.plan("line", "U1", "  ", env={})["why"])
+        said = self.mouth.plan("myspace", "U1", "hi", env={})
+        self.assertFalse(said["sendable"])
+        self.assertIn("line", said["lanes"])
+
+    def test_reply_to_reads_the_target_off_the_envelope(self):
+        env = {"TELEGRAM_BOT_TOKEN": "abc", "LINE_CHANNEL_ACCESS_TOKEN": "t"}
+        tg = self.mouth.reply_to({"channel": "telegram", "thread": "77", "sender": "sam"}, "hi", env=env)
+        self.assertEqual(tg["body"]["chat_id"], "77")
+        line = self.mouth.reply_to({"channel": "line", "thread": "U1", "sender": "U1"}, "hi", env=env)
+        self.assertEqual(line["body"]["to"], "U1")
+        nothing = self.mouth.reply_to({"channel": "signal", "sender": "+1"}, "hi", env=env)
+        self.assertFalse(nothing["sendable"])
+        self.assertIn("signal-cli", nothing["why"])
+
+    def test_deliver_refuses_a_plan_that_is_not_sendable(self):
+        said = self.mouth.deliver({"sendable": False, "why": "no"})
+        self.assertEqual(said, {"sent": False, "why": "no"})
+
+    def test_deliver_posts_once_and_reports_what_came_back(self):
+        seen = []
+
+        class Answer:
+            status = 200
+
+            def read(self):
+                return b'{"ok":true}'
+
+        def opener(request, timeout=None):
+            seen.append(request)
+            return Answer()
+
+        said = self.mouth.deliver(self.mouth.plan("line", to="U1", text="hi",
+                                                  env={"LINE_CHANNEL_ACCESS_TOKEN": "t"}), opener=opener)
+        self.assertTrue(said["sent"])
+        self.assertEqual(said["status"], 200)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(json.loads(seen[0].data.decode())["to"], "U1")
+
+    def test_deliver_reports_an_http_error_rather_than_raising(self):
+        def opener(request, timeout=None):
+            raise urllib.error.HTTPError("u", 403, "forbidden", {}, io.BytesIO(b"bad token"))
+
+        said = self.mouth.deliver(self.mouth.plan("line", to="U1", text="hi",
+                                                  env={"LINE_CHANNEL_ACCESS_TOKEN": "t"}), opener=opener)
+        self.assertFalse(said["sent"])
+        self.assertEqual(said["status"], 403)
+        self.assertIn("bad token", said["why"])
+
+    def test_the_say_verb_plans_and_only_live_sends(self):
+        from comms import cli
+        buffer = io.StringIO()
+        with unittest.mock.patch.dict(os.environ, {"LINE_CHANNEL_ACCESS_TOKEN": "t"}):
+            with contextlib.redirect_stdout(buffer):
+                code = cli.main(["say", "--lane", "line", "--to", "U1", "--text", "hi"])
+            said = json.loads(buffer.getvalue())
+            self.assertEqual(code, 0)
+            self.assertNotIn("delivery", said)
+            buffer = io.StringIO()
+            with unittest.mock.patch.object(self.mouth, "deliver", lambda plan, env=None: {"sent": True}) as sent:
+                with contextlib.redirect_stdout(buffer):
+                    code = cli.main(["say", "--lane", "line", "--to", "U1", "--text", "hi", "--live"])
+            self.assertTrue(json.loads(buffer.getvalue())["delivery"]["sent"])
+            self.assertEqual(code, 0)
+
+    def test_the_reply_verb_finds_the_stored_message_by_id(self):
+        from comms import cli, number
+        rows = [{"id": "telegram:9", "channel": "telegram", "sender": "sam", "thread": "77", "subject": ""}]
+        stub = type("Number", (), {"inbox": staticmethod(lambda: type("Inbox", (), {"read": staticmethod(lambda: rows)})())})
+        buffer = io.StringIO()
+        with unittest.mock.patch.object(cli, "number", stub, create=True):
+            with unittest.mock.patch.object(number, "inbox", stub.inbox):
+                with unittest.mock.patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": "abc"}):
+                    with contextlib.redirect_stdout(buffer):
+                        code = cli.main(["reply", "--id", "telegram:9", "--text", "hi"])
+        said = json.loads(buffer.getvalue())
+        self.assertEqual(code, 0)
+        self.assertEqual(said["body"]["chat_id"], "77")
+
+    def test_the_page_names_the_mouth(self):
+        page = (ROOT / "readme.md").read_text()
+        self.assertIn("### one mouth", page)
+        self.assertIn("bin/comms say", page)
+        self.assertIn("bin/comms reply", page)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

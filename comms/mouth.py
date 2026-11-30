@@ -1,0 +1,216 @@
+"""one mouth: a lane and a target in, one request out, so replying does not mean learning thirteen apis.
+
+intake was already one shape: every carrier normalises to the same envelope, and the catcher stores it.
+the other direction was not. seven lanes hand back a plan, three of those plans are named methods rather
+than urls, email wants smtp, and nothing turned any of it into a request. so a person replying to a
+stored message had to read the lane, find the token, and build the call by hand.
+
+this module is the missing half. it asks the lane for its own plan, because the lane is where the
+carrier's rules live, and then normalises what comes back into one of four transports: an http request,
+a provider rest call, an smtp message, or a refusal that names why this lane has no mouth.
+
+nothing here sends by itself. `deliver` takes an opener, so the suite drives it without a network and
+the command only sends when a human asks for `--live`.
+"""
+import json
+import os
+import smtplib
+import urllib.error
+import urllib.request
+from urllib.parse import urlparse
+
+from comms import registry
+
+# args maps the lane's own parameter names onto the four things a mouth knows: who, what, and the two
+# carriers that need a token or a subject. a value that is not one of those is passed as a literal.
+MOUTHS = {
+    "line": {"plan": "reply_plan", "args": {"user_id": "to", "text": "text", "reply_token": "token"},
+             "target": "a line user id, which is the thread on the way in"},
+    "viber": {"plan": "reply_plan", "args": {"user_id": "to", "text": "text"},
+              "target": "a subscriber id, and only a subscriber can be messaged"},
+    "telegram": {"plan": "reply_plan", "args": {"chat_id": "to", "text": "text"},
+                 "target": "a chat id, which is the thread on the way in"},
+    "slack": {"plan": "reply_plan", "args": {"channel": "to", "text": "text"},
+              "target": "a channel id, or a user id to open a direct message"},
+    "discord": {"plan": "reply_plan", "args": {"channel_id": "to", "body": "text", "addressed": "addressed"},
+                "target": "a channel id, and only one that addressed the agent"},
+    "wechat": {"plan": "reply_plan", "args": {"text": "text"},
+               "target": "no person: a wecom robot answers the room its webhook belongs to"},
+    "kakaotalk": {"plan": "reply_plan", "args": {"text": "text", "callback_token": "token"},
+                  "target": "the callback token from the event, which dies in five minutes"},
+    "email": {"plan": "relay_plan", "args": {"to": "to", "subject": "subject", "body": "text"},
+              "target": "an address, and the lane relays it over smtp"},
+    "whatsapp": {"plan": None, "args": {"chat_id": "to", "text": "text"},
+                 "target": "a chat id on the session the human already uses"},
+}
+
+# a lane with no mouth says why, in the same spirit as route_why: the difference between "the carrier
+# has no outbound message" and "nobody wired it" is the difference a reader needs.
+MOUTH_WHY = {
+    "imessage": "the provider's send endpoint is not written down in this tree: the webhook half was ported "
+                "and the send half was not, so this lane plans with its creds and refuses to invent a url",
+    "signal": "the mouth is the same signal-cli on the same device: `signal-cli -a <number> send <to> -m <text>`, "
+              "run by the session that holds the linked device rather than posted from here",
+    "meetings": "the mouth is the call itself: the agent speaks on the connection it already holds, so there is "
+                "no message to post",
+    "streaming": "the lane publishes, and a human presses go-live; a chat reply would be a bot talking in a room "
+                 "it was not asked in",
+}
+
+REST = {
+    "slack": {"url": "https://slack.com/api/chat.postMessage", "auth": ("Authorization", "Bearer {SLACK_BOT_TOKEN}")},
+    "telegram": {"url": "https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"},
+    "discord": {"url": "https://discord.com/api/v10/channels/{to}/messages",
+                "auth": ("Authorization", "Bot {DISCORD_BOT_TOKEN}")},
+}
+
+
+def mouths():
+    """the inventory: every lane, and either its mouth or the reason it has none."""
+    rows = {}
+    for name in registry.folders():
+        if name in MOUTH_WHY:
+            rows[name] = {"mouth": False, "why": MOUTH_WHY[name]}
+        elif name in MOUTHS:
+            rows[name] = {"mouth": True, "target": MOUTHS[name]["target"]}
+        else:
+            rows[name] = {"mouth": False, "why": "no mouth and no reason: this lane is unwired outbound"}
+    return rows
+
+
+def _fill(text, env):
+    """`{NAME}` becomes the env value, and an unset one becomes the empty string so the url is visibly wrong."""
+    for key, value in (env or {}).items():
+        text = text.replace("{" + key + "}", str(value))
+    return text
+
+
+def _ask(lane, row, context, env):
+    module = registry._load(lane)
+    fn = getattr(module, row["plan"], None)
+    if fn is None:
+        return {"sendable": False, "why": f"{lane} names {row['plan']} and its module has no such function"}
+    kwargs = {}
+    for name, source in row["args"].items():
+        kwargs[name] = context.get(source, source) if isinstance(source, str) else source
+    return fn(env=env, **kwargs)
+
+
+def _whatsapp(context, env):
+    base = str(env.get("WAHA_URL") or "").rstrip("/")
+    if not base:
+        return {"sendable": False,
+                "why": "WAHA_URL unset: waha is self-hosted, so the mouth needs the session's own base url"}
+    headers = {"Content-Type": "application/json"}
+    if env.get("WAHA_API_KEY"):
+        headers["X-Api-Key"] = env["WAHA_API_KEY"]
+    return {"sendable": True, "url": f"{base}/api/sendText", "method": "POST", "headers": headers,
+            "body": {"chatId": context.get("to"), "text": context.get("text"),
+                     "session": env.get("WAHA_SESSION") or "default"},
+            "means": "a reply leaves from the account the human already uses, so it reads like them"}
+
+
+def plan(lane, to=None, text="", env=None, token=None, subject="", addressed=False):
+    """the request this lane would make, or the reason it will not. never sends."""
+    env = env if env is not None else os.environ
+    lane = str(lane or "").strip().lower()
+    if not str(text or "").strip():
+        return {"sendable": False, "lane": lane, "why": "an empty reply is not a reply"}
+    if lane in MOUTH_WHY:
+        return {"sendable": False, "lane": lane, "why": MOUTH_WHY[lane]}
+    row = MOUTHS.get(lane)
+    if not row:
+        return {"sendable": False, "lane": lane, "why": f"no lane called {lane}",
+                "lanes": sorted(set(MOUTHS) | set(MOUTH_WHY))}
+    context = {"to": to, "text": text, "token": token, "subject": subject, "addressed": addressed}
+    raw = _whatsapp(context, env) if row["plan"] is None else _ask(lane, row, context, env)
+    return _normalise(lane, raw, context, env)
+
+
+def _normalise(lane, raw, context, env):
+    if not raw.get("sendable"):
+        return {"sendable": False, "lane": lane, "why": raw.get("why"), "means": raw.get("means")}
+    headers = dict(raw.get("headers") or {})
+    if raw.get("auth"):
+        headers["Authorization"] = raw["auth"]
+    if raw.get("header"):
+        headers[raw["header"][0]] = raw["header"][1]
+    if raw.get("url"):
+        return {"sendable": True, "lane": lane, "transport": "http", "method": raw.get("method") or "POST",
+                "url": raw["url"], "headers": headers, "body": raw.get("body"), "means": raw.get("means")}
+    rest = REST.get(lane)
+    if rest:
+        body = dict(raw)
+        for drop in ("sendable", "method", "means"):
+            body.pop(drop, None)
+        if lane == "discord":
+            body = {"content": raw.get("body")}
+        url = _fill(rest["url"], env).replace("{to}", str(context.get("to")))
+        if rest.get("auth"):
+            name, value = rest["auth"]
+            headers[name] = _fill(value, env)
+        headers.setdefault("Content-Type", "application/json")
+        return {"sendable": True, "lane": lane, "transport": "rest", "method": "POST", "url": url,
+                "headers": headers, "body": body, "means": raw.get("means")}
+    if lane == "email":
+        if not env.get("SMTP_URL"):
+            return {"sendable": False, "lane": lane, "why": "SMTP_URL unset, so the relay lane is closed"}
+        return {"sendable": True, "lane": lane, "transport": "smtp", "url": env["SMTP_URL"],
+                "mail": {"to": raw.get("to"), "subject": raw.get("subject") or "", "body": raw.get("body")},
+                "means": "the lane relays over smtp: no provider api, one url, gated like everything else"}
+    return {"sendable": False, "lane": lane, "why": "the lane planned something this mouth cannot carry"}
+
+
+def deliver(planned, env=None, opener=None, timeout=10):
+    """carry the plan out. an opener is injectable so the suite never touches a network."""
+    env = env if env is not None else os.environ
+    if not planned.get("sendable"):
+        return {"sent": False, "why": planned.get("why")}
+    if planned["transport"] == "smtp":
+        return _smtp(planned, env)
+    request = urllib.request.Request(
+        planned["url"], data=json.dumps(planned.get("body") or {}).encode(),
+        headers={"Content-Type": "application/json", **{k: v for k, v in planned["headers"].items() if v}},
+        method=planned.get("method") or "POST")
+    try:
+        answer = (opener or urllib.request.urlopen)(request, timeout=timeout)
+        text = answer.read().decode(errors="replace")[:400]
+        return {"sent": True, "status": getattr(answer, "status", None) or answer.getcode(), "body": text}
+    except urllib.error.HTTPError as exc:
+        return {"sent": False, "status": exc.code, "why": exc.read().decode(errors="replace")[:300]}
+    except urllib.error.URLError as exc:
+        return {"sent": False, "why": f"the call did not connect: {exc.reason}"}
+
+
+def _smtp(planned, env):
+    url = urlparse(planned["url"])
+    mail = planned["mail"]
+    message = (f"To: {mail['to']}\r\nSubject: {mail['subject']}\r\n"
+               f"Content-Type: text/plain; charset=utf-8\r\n\r\n{mail['body']}")
+    try:
+        host, port = url.hostname, url.port or (465 if url.scheme == "smtps" else 587)
+        client = smtplib.SMTP_SSL(host, port, timeout=15) if url.scheme == "smtps" else smtplib.SMTP(host, port, timeout=15)
+        try:
+            if url.scheme == "smtp" and port == 587:
+                client.starttls()
+            if url.username:
+                client.login(url.username, url.password or "")
+            sender = mail.get("from") or url.username or "agent@localhost"
+            client.sendmail(sender, [mail["to"]], message)
+        finally:
+            client.quit()
+        return {"sent": True, "transport": "smtp", "to": mail["to"]}
+    except Exception as exc:  # smtp raises a family of errors and every one means the same thing here
+        return {"sent": False, "why": f"smtp refused: {exc}"}
+
+
+def reply_to(entry, text="", env=None, token=""):
+    """a stored envelope in, the reply that goes back out: the lane and the target are already in it."""
+    entry = entry or {}
+    lane = str(entry.get("channel") or entry.get("lane") or "").strip().lower()
+    if not lane:
+        return {"sendable": False, "why": "that message names no channel, so there is nothing to reply on"}
+    to = entry.get("sender") if lane == "email" else (entry.get("thread") or entry.get("sender"))
+    subject = entry.get("subject") or ""
+    return plan(lane, to=to, text=text, env=env, token=token or entry.get("reply_to") or "",
+                subject=f"re: {subject}" if subject else "", addressed=True)

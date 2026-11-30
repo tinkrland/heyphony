@@ -32,7 +32,7 @@ two of those are not webhooks and the difference is worth keeping straight. the 
 
 ## what actually runs here
 
-`bin/comms` is the one command, and it is deliberately a shim over `python3 -m comms.cli` so the module is the thing you can read. it answers `setup` (the plan per lane, in lane order, with the gate each one needs), `status` (every lane and whether it is open), `verify` and `receipts` (how a lane leaves `built`), `inbox` (what arrived, from the number's own inbox), `serve` (the catcher), `card` and `recognica` (the contact book), and `doctor` (the reason beside the rung: which gate variables are set, which are missing, and which lane is one export from opening, non-zero when a gate is half set). the lane-specific verbs hang off the same command rather than spawning nine binaries: `join` and `audio` for meetings, `watch` for the monitoring lanes, `go-live` for the one lane that publishes, `signal` for the linked device, `signup` for what an account needs before it will answer.
+`bin/comms` is the one command, and it is deliberately a shim over `python3 -m comms.cli` so the module is the thing you can read. it answers `setup` (the plan per lane, in lane order, with the gate each one needs), `status` (every lane and whether it is open), `verify` and `receipts` (how a lane leaves `built`), `inbox` (what arrived, from the number's own inbox), `serve` (the catcher), `card` and `recognica` (the contact book), `say`, `reply` and `mouths` (the outbound half), and `doctor` (the reason beside the rung: which gate variables are set, which are missing, and which lane is one export from opening, non-zero when a gate is half set). the lane-specific verbs hang off the same command rather than spawning nine binaries: `join` and `audio` for meetings, `watch` for the monitoring lanes, `go-live` for the one lane that publishes, `signal` for the linked device, `signup` for what an account needs before it will answer.
 
 the modules are the ideas: `envelope.py` is the one shape and the refusal list, `gates.py` is the three signature schemes, `registry.py` finds folders instead of reading a list, `catcher.py` is the http routes and the store, `cards.py` is this repo's front door to the contact book, `signup.py` is what a carrier wants before it will talk, and `audio.py` is the microphone story per room.
 
@@ -66,6 +66,25 @@ five states, defined once in `envelope.py` as `STATES` with the one-line `MEANS`
   nothing here exercises them yet
 - **closed** the secret is unset. unset is closed, never open
 - **refused** a real blocker stands, and wiring will not remove it
+
+### one mouth, thirteen carriers
+
+intake was one shape already. the other direction was not: seven lanes handed back a plan, three of those
+plans were a named method rather than a url, email wanted smtp, and nothing turned any of it into a request.
+so replying to a stored message meant reading the lane, finding the token and building the call by hand.
+
+`comms/mouth.py` is the missing half. it asks the lane for its own plan, because the lane is where the
+carrier's rules live, and normalises what comes back into one of four transports: an http request, a
+provider rest call, an smtp message, or a refusal naming why that lane has no mouth. `bin/comms mouths`
+prints the inventory, `bin/comms say --lane line --to U1 --text hi` prints the request a lane would make,
+and `bin/comms reply --id <envelope> --text hi` reads the lane and the target off the message itself, so
+replying to a telegram thread and a line user is the same command. nothing posts until `--live`, because
+sending is an external act and a plan is not.
+
+four lanes have no mouth of their own, and the difference is worth keeping: imessage's send endpoint
+is not written down in this tree, so the mouth refuses to invent a url; signal's mouth is the same
+signal-cli on the same device; meetings and streaming have no message to post, one being a call and the
+other a broadcast a human starts.
 
 ### how a lane leaves built
 

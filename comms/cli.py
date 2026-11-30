@@ -185,6 +185,43 @@ def cmd_card(args):
           "refused": cardbook.REFUSED})
 
 
+def cmd_mouths(args):
+    """every lane, and either its mouth or the reason it has none."""
+    from comms import mouth
+    rows = mouth.mouths()
+    _out({"mouths": rows, "with_a_mouth": sorted(n for n, r in rows.items() if r["mouth"]),
+          "without": sorted(n for n, r in rows.items() if not r["mouth"])})
+
+
+def cmd_say(args):
+    """the request this lane would make. `--live` is the only thing that posts anything."""
+    from comms import mouth
+    said = mouth.plan(args.lane, to=args.to, text=args.text, token=args.token, subject=args.subject or "")
+    if args.live and said.get("sendable"):
+        said = {**said, "delivery": mouth.deliver(said)}
+    _out(said)
+    return 0 if said.get("sendable") else 1
+
+
+def cmd_reply(args):
+    """a stored envelope in, the reply that goes back out, on the lane and target it already names."""
+    from comms import mouth, number
+    try:
+        rows = number.inbox().read()
+    except ImportError as exc:
+        _out({"sendable": False, "why": str(exc)})
+        return 1
+    entry = next((r for r in rows if str(r.get("id")) == str(args.id)), None)
+    if entry is None:
+        _out({"sendable": False, "why": f"no stored message with id {args.id}"})
+        return 1
+    said = mouth.reply_to(entry, text=args.text, token=args.token or "")
+    if args.live and said.get("sendable"):
+        said = {**said, "delivery": mouth.deliver(said)}
+    _out(said)
+    return 0 if said.get("sendable") else 1
+
+
 def cmd_doctor(args):
     """the reason beside the rung: gate variable by variable, and what is one export away."""
     said = doctor.diagnose()
@@ -242,6 +279,22 @@ def build_parser():
     ca.add_argument("--merge", nargs=2, metavar=("KEEP", "DROP")); ca.add_argument("--confirm")
     ca.add_argument("--show"); ca.add_argument("--digest")
     ca.set_defaults(func=cmd_card)
+    mo = sub.add_parser("mouths", help="every lane, and either its mouth or the reason it has none")
+    mo.set_defaults(func=cmd_mouths)
+    sy = sub.add_parser("say", help="the request a lane would make for one message, and nothing sent unless --live")
+    sy.add_argument("--lane", required=True)
+    sy.add_argument("--to", default=None)
+    sy.add_argument("--text", required=True)
+    sy.add_argument("--token", default=None, help="the reply or callback token, where the carrier needs one")
+    sy.add_argument("--subject", default=None)
+    sy.add_argument("--live", action="store_true")
+    sy.set_defaults(func=cmd_say)
+    ry = sub.add_parser("reply", help="reply to a stored message, on the lane and target it already names")
+    ry.add_argument("--id", required=True)
+    ry.add_argument("--text", required=True)
+    ry.add_argument("--token", default=None)
+    ry.add_argument("--live", action="store_true")
+    ry.set_defaults(func=cmd_reply)
     d = sub.add_parser("doctor"); d.set_defaults(func=cmd_doctor)
     return p
 
