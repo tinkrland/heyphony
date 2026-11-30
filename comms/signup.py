@@ -73,6 +73,97 @@ SERVICES = {
         "verified": False,
         "evidence": "refused by design, not by a failed attempt",
     },
+    "email": {
+        "wants": {"address": True, "inbox": True, "browser": False, "phone": False},
+        "human_acts": ["a domain purchase, if you want one of your own"],
+        "cheaper_path": ("carlyemail's free tier: three inboxes and a thousand messages a month on a custom "
+                         "domain, no card. agentmail is the same shape one plan heavier"),
+        "verified": False,
+        "evidence": "the email lane's provisioning notes, read from both providers' pages in november 2026",
+    },
+    "imessage": {
+        "wants": {"address": True, "inbox": True, "browser": False, "phone": False},
+        "human_acts": ["apple id creation usually asks for two-factor once, a trusted number or a trusted device"],
+        "cheaper_path": ("an apple id on a rented mac through photon spectrum, with the address taken from the "
+                         "email lane so one inbox is both the apple id and the mailbox the agent reads"),
+        "verified": False,
+        "evidence": "the test-apple branch's address plan and the imessage lane's readme; no mac has been rented",
+    },
+    "whatsapp": {
+        "wants": {"address": False, "inbox": False, "browser": False, "phone": True},
+        "human_acts": ["scanning the waha qr from a handset, once"],
+        "cheaper_path": ("waha on a linked device rather than the business api: one scan and the session lives on "
+                         "the host, with no meta review"),
+        "verified": False,
+        "evidence": "whatsapp/ speaks to waha today; the link step has not been performed",
+    },
+    "signal": {
+        "wants": {"address": False, "inbox": False, "browser": False, "phone": True},
+        "human_acts": ["linking the device, or receiving one sms on a number you hold"],
+        "cheaper_path": ("signal-cli as a linked device, which needs a handset for the link and then nothing, "
+                         "rather than a number registered from scratch"),
+        "verified": False,
+        "evidence": "signal/ reads the linked device's stream; nobody has linked one here",
+    },
+    "telegram": {
+        "wants": {"address": False, "inbox": False, "browser": False, "phone": False},
+        "human_acts": ["talking to @botfather, which takes a minute"],
+        "cheaper_path": ("a bot from @botfather on an account you already hold: no new identity, no number, and "
+                         "the token is the whole account"),
+        "verified": False,
+        "evidence": "telegram/ takes a bot token and a secret header; no token has been issued",
+    },
+    "meetings": {
+        "wants": {"address": True, "inbox": False, "browser": True, "phone": False},
+        "human_acts": ["creating the sdk app in the zoom marketplace, as the account holder"],
+        "cheaper_path": ("join as a guest where the room allows it, and keep the sdk creds on an account you "
+                         "already own rather than minting one"),
+        "verified": False,
+        "evidence": "meetings/ names the sdk keys and the audio rail; no room has been joined",
+    },
+    "streaming": {
+        "wants": {"address": True, "inbox": False, "browser": True, "phone": False},
+        "human_acts": ["registering the app on twitch or kick, which needs the channel owner"],
+        "cheaper_path": ("app credentials on the channel you already broadcast from, since obs publishes and the "
+                         "api only reads chat"),
+        "verified": False,
+        "evidence": "streaming/ names the rtmp ingest and the chat read; no stream has run",
+    },
+    "line": {
+        "wants": {"address": False, "inbox": False, "browser": True, "phone": False},
+        "human_acts": ["creating the messaging api channel in the line developers console"],
+        "cheaper_path": ("a messaging api channel on the line account you already have, which issues a channel "
+                         "secret and an access token in one screen"),
+        "verified": False,
+        "evidence": "line/ was built from the developers console's own pages in november 2026; no channel exists",
+    },
+    "viber": {
+        "wants": {"address": False, "inbox": False, "browser": True, "phone": False},
+        "human_acts": ["viber will not accept a webhook that is not a public https url, so the catcher has to be "
+                       "reachable before the bot will save"],
+        "cheaper_path": ("a rest bot on the viber admin panel you already have, since the auth token is the whole "
+                         "account and nothing is signed"),
+        "verified": False,
+        "evidence": "viber/ names the path secret and the sender whitelist; no bot has been created",
+    },
+    "wechat": {
+        "wants": {"address": True, "inbox": False, "browser": True, "phone": False},
+        "human_acts": ["wecom registration asks for an organisation and a licence, which is a person's paperwork"],
+        "cheaper_path": ("a wecom org you already run, joined as a group robot. there is no cheaper path to the "
+                         "personal wechat, and no amount of signup makes one"),
+        "refused": ("a personal wechat account has no api. the lane speaks wecom, so an org is the price of the "
+                    "door rather than a preference"),
+        "verified": False,
+        "evidence": "wechat/ reads the sha1 gate and the aes body; no org has been connected",
+    },
+    "kakaotalk": {
+        "wants": {"address": False, "inbox": False, "browser": True, "phone": False},
+        "human_acts": ["applying for the bot api and describing the use case kakao reviews"],
+        "cheaper_path": ("the bot api is a partnership product: apply once and kakao answers within thirty days. "
+                         "a personal account has no api, so there is nothing to sign up for on that side"),
+        "verified": False,
+        "evidence": "kakaotalk/ was built from the bot api's own pages in november 2026; no application has been filed",
+    },
 }
 
 # things this module will not do however the plan is written
@@ -81,6 +172,7 @@ REFUSED = {
     "signup-to-evade": "a new account after a ban or a suspension is the same person wearing a second face",
     "number-type-fiction": "a voip did presented as a mobile number is a lie a carrier notices",
     "borrowed-identity": "a device somebody else owns is their sim and their account; that is borrowing, not owning",
+    "signup-for-a-carrier-with-no-api": "a personal wechat or kakaotalk account has no api, so no amount of signing up turns one into a lane",
 }
 
 

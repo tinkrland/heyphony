@@ -2065,5 +2065,70 @@ class TestTheCardKnowsEveryLaneTheTreeCarries(unittest.TestCase):
         self.assertIn("the day its folder lands", page)
 
 
+class TestSignupKnowsEveryLane(unittest.TestCase):
+    """the signup verb is per lane now, because a lane whose account shape is unwritten is a lane nobody can open."""
+
+    def setUp(self):
+        from comms import signup
+        self.signup = signup
+
+    def test_every_lane_has_an_entry(self):
+        missing = sorted(set(registry.folders()) - set(self.signup.SERVICES))
+        self.assertEqual(missing, [], f"these lanes have no account shape written down: {missing}")
+
+    def test_no_entry_wants_a_leg_that_does_not_exist(self):
+        for name, spec in self.signup.SERVICES.items():
+            for leg in spec["wants"]:
+                self.assertIn(leg, self.signup.LEGS, f"{name} wants a leg called {leg}")
+
+    def test_no_entry_claims_an_attempt_nobody_made(self):
+        for name, spec in self.signup.SERVICES.items():
+            self.assertIs(spec["verified"], False, f"{name} claims a signup was attempted")
+            self.assertTrue(spec["cheaper_path"], f"{name} has no cheaper path")
+            self.assertTrue(spec["evidence"], f"{name} names no evidence")
+            self.assertIsInstance(spec["human_acts"], list, name)
+
+    def test_the_two_carriers_with_no_door_for_a_person_say_so(self):
+        for name in ("wechat", "kakaotalk"):
+            spec = self.signup.SERVICES[name]
+            said = (spec.get("refused") or "") + spec["cheaper_path"] + spec["evidence"]
+            self.assertIn("no api", said, name)
+
+    def test_a_lane_that_needs_a_number_says_the_number_is_the_stop(self):
+        for name in ("signal", "whatsapp"):
+            said = self.signup.plan(name)
+            self.assertFalse(said["legs"]["phone"]["viable"], name)
+            self.assertTrue(any("number" in stop for stop in said["stops"]), name)
+
+    def test_a_lane_that_needs_no_number_is_viable_on_that_leg(self):
+        said = self.signup.plan("telegram")
+        self.assertTrue(said["legs"]["phone"]["viable"])
+        self.assertEqual(said["legs"]["phone"]["why"], "not asked for")
+
+    def test_the_listing_covers_every_service_in_order(self):
+        rows = self.signup.listing()
+        self.assertEqual([row["service"] for row in rows], sorted(self.signup.SERVICES))
+        for row in rows:
+            self.assertIn(row["service"], self.signup.SERVICES)
+
+    def test_an_unknown_service_hands_back_the_rule_not_a_guess(self):
+        said = self.signup.plan("myspace")
+        self.assertFalse(said["known"])
+        self.assertIn("line", said["known_services"])
+        self.assertIn("banned pattern", said["refused"])
+
+    def test_the_new_refusal_is_named(self):
+        self.assertIn("signup-for-a-carrier-with-no-api", self.signup.REFUSED)
+
+    def test_the_command_answers_for_a_lane_that_was_added_later(self):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = comms_cli.main(["signup", "kakaotalk"])
+        said = json.loads(buffer.getvalue())
+        self.assertEqual(code, 0)
+        self.assertTrue(said["known"])
+        self.assertIn("partnership", said["cheaper_path"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

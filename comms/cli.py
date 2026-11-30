@@ -284,7 +284,7 @@ def build_parser():
     au.add_argument("--client", default=None, help="a native client: zoom-client, linphone, baresip")
     au.add_argument("--audit", action="store_true")
     au.set_defaults(func=cmd_audio)
-    su = sub.add_parser("signup", help="the four legs an account stands on, per service")
+    su = sub.add_parser("signup", help="the four legs an account stands on, per lane")
     su.add_argument("service", nargs="?")
     su.add_argument("--list", action="store_true")
     su.add_argument("--devices", action="store_true", help="what we concluded about driving a phone")
