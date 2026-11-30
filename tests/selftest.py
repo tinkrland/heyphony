@@ -20,6 +20,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 import urllib.parse
 import urllib.error
 import urllib.request
@@ -27,7 +28,7 @@ import urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from comms import cards as cardbook
-from comms import catcher, envelope, exports, gates, registry
+from comms import catcher, envelope, exports, gates, receipts, registry
 from comms import cli as comms_cli
 from comms.recognica import cards as recognica_cards, roles as recognica_roles
 
@@ -911,6 +912,123 @@ class TestTheSetupPageIsGeneratedRatherThanTyped(unittest.TestCase):
         self.assertIsNotNone(found, "the intro stopped counting the lanes")
         self.assertEqual(words[found.group(1).lower()], len(registry.lanes()),
                          "the intro counts a different number of lanes than the tree has")
+
+
+class TestAReceiptIsHowALaneLeavesBuilt(unittest.TestCase):
+    """`verified` is earned by a stored message with an id, never by a LANE dict that says so."""
+
+    def setUp(self):
+        import types
+        from comms import number
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.env = {"HEYPHONY_RECEIPTS": self.tmp.name}
+        self.rows = [
+            {"id": "wa-1", "channel": "whatsapp", "sender": "+1555", "direction": "in", "body": "hi", "at": 100},
+            {"id": "tg-9", "channel": "telegram", "sender": "9", "direction": "in", "body": "yo", "at": 200},
+        ]
+        stub = types.SimpleNamespace(read=lambda path=None: list(self.rows))
+        self.number = number
+        self._orig = number.inbox
+        number.inbox = lambda: stub
+        self.addCleanup(lambda: setattr(number, "inbox", self._orig))
+
+    def test_a_stored_message_makes_a_receipt_and_the_lane_reads_verified(self):
+        said = receipts.record("whatsapp", "wa-1", "a screenshot in ~/proof/wa.png", env=self.env,
+                               known=set(registry.lanes()))
+        self.assertTrue(said["ok"], said)
+        self.assertEqual(said["receipt"]["channel"], "whatsapp")
+        self.assertTrue(pathlib.Path(said["path"]).is_file())
+        spec = registry.lanes()["whatsapp"]
+        self.assertEqual(envelope.state_for(spec, {"WAHA_HMAC_KEY": "k"},
+                                            receipt=receipts.load("whatsapp", self.env))["state"], "verified")
+
+    def test_the_receipt_names_where_a_human_can_see_it(self):
+        said = receipts.record("whatsapp", "wa-1", "", env=self.env, known=set(registry.lanes()))
+        self.assertFalse(said["ok"])
+        self.assertIn("where a human can see", said["why"])
+
+    def test_a_receipt_for_a_message_that_is_not_stored_is_refused(self):
+        said = receipts.record("whatsapp", "wa-404", "somewhere", env=self.env, known=set(registry.lanes()))
+        self.assertFalse(said["ok"])
+        self.assertIn("not at a hope", said["why"])
+
+    def test_a_receipt_cannot_borrow_another_lanes_message(self):
+        said = receipts.record("whatsapp", "tg-9", "somewhere", env=self.env, known=set(registry.lanes()))
+        self.assertFalse(said["ok"])
+        self.assertIn("this receipt is for whatsapp", said["why"])
+
+    def test_an_unknown_lane_is_refused_with_the_list(self):
+        said = receipts.record("myspace", "wa-1", "somewhere", env=self.env, known=set(registry.lanes()))
+        self.assertFalse(said["ok"])
+        self.assertIn("whatsapp", said["lanes"])
+
+    def test_recording_the_same_message_twice_changes_nothing(self):
+        first = receipts.record("whatsapp", "wa-1", "proof one", env=self.env)
+        second = receipts.record("whatsapp", "wa-1", "proof two", env=self.env)
+        self.assertTrue(second["ok"])
+        self.assertTrue(second.get("already"))
+        self.assertEqual(second["receipt"]["evidence"], "proof one")
+        self.assertTrue(first["receipt"]["digest"])
+
+    def test_a_receipt_does_not_open_a_closed_gate(self):
+        receipts.record("whatsapp", "wa-1", "proof", env=self.env)
+        said = envelope.state_for(registry.lanes()["whatsapp"], {},
+                                  receipt=receipts.load("whatsapp", self.env))
+        self.assertEqual(said["state"], "closed")
+        self.assertIn("a receipt is on file", said["why"])
+
+    def test_a_lane_dict_cannot_claim_verified(self):
+        with self.assertRaises(ValueError) as caught:
+            envelope.state_for({"name": "x", "state": "verified"}, {"X": "1"})
+        self.assertIn("a receipt earns that rung", str(caught.exception))
+
+    def test_deleting_the_message_takes_the_rung_back(self):
+        receipts.record("whatsapp", "wa-1", "proof", env=self.env)
+        held = receipts.load("whatsapp", self.env)
+        self.assertTrue(receipts.still_stored(held))
+        self.rows = []
+        self.assertFalse(receipts.still_stored(held))
+
+    def test_an_edited_message_is_not_the_one_the_receipt_names(self):
+        receipts.record("whatsapp", "wa-1", "proof", env=self.env)
+        held = receipts.load("whatsapp", self.env)
+        self.rows[0] = dict(self.rows[0], body="something else")
+        self.assertFalse(receipts.still_stored(held))
+
+    def test_status_drops_a_receipt_whose_message_is_gone(self):
+        receipts.record("whatsapp", "wa-1", "proof", env=self.env)
+        with unittest.mock.patch.dict(os.environ, {"HEYPHONY_RECEIPTS": self.tmp.name, "WAHA_HMAC_KEY": "k"}):
+            self.assertEqual(registry.states()["whatsapp"]["state"], "verified")
+            self.rows = []
+            self.assertEqual(registry.states()["whatsapp"]["state"], "built")
+
+    def test_the_verify_verb_fails_loudly_through_its_exit_code(self):
+        import comms.cli as cli
+        with unittest.mock.patch.dict(os.environ, {"HEYPHONY_RECEIPTS": self.tmp.name}):
+            with contextlib.redirect_stdout(io.StringIO()):
+                bad = cli.main(["verify", "--lane", "whatsapp", "--envelope", "wa-404", "--evidence", "x"])
+                good = cli.main(["verify", "--lane", "whatsapp", "--envelope", "wa-1", "--evidence", "x"])
+        self.assertEqual(bad, 2)
+        self.assertEqual(good, 0)
+
+    def test_the_receipts_verb_counts_what_is_on_file(self):
+        import comms.cli as cli
+        receipts.record("whatsapp", "wa-1", "proof", env=self.env)
+        buffer = io.StringIO()
+        with unittest.mock.patch.dict(os.environ, {"HEYPHONY_RECEIPTS": self.tmp.name}):
+            with contextlib.redirect_stdout(buffer):
+                cli.main(["receipts"])
+        said = json.loads(buffer.getvalue())
+        self.assertEqual(said["count"], 1)
+        self.assertIn("whatsapp", said["receipts"])
+        self.assertTrue(said["receipts"]["whatsapp"]["still_stored"])
+
+    def test_the_page_says_how_a_lane_leaves_built(self):
+        page = (ROOT / "readme.md").read_text()
+        self.assertIn("bin/comms verify", page)
+        self.assertIn("earned by a receipt", page)
+        self.assertIn("drops back to", page)
 
 
 if __name__ == "__main__":

@@ -30,7 +30,24 @@ def lanes():
 
 
 def states(env=None):
-    return {name: envelope.state_for(spec, env) for name, spec in lanes().items()}
+    """the live rung per lane. a receipt is only consulted when the inbox still holds the message it names."""
+    from comms import receipts
+    rows = lanes()
+    on_file = receipts.all_receipts(env=env, lanes=list(rows))
+    out = {}
+    for name, spec in rows.items():
+        held = on_file.get(name)
+        unchecked = False
+        if held:
+            found = receipts.still_stored(held, env=env)
+            unchecked = found is None
+            if found is False:
+                held = None
+        said = envelope.state_for(spec, env, receipt=held)
+        if held and unchecked:
+            said["unchecked"] = "the number is not on the path, so the message behind this receipt could not be re-read"
+        out[name] = said
+    return out
 
 
 def reachable(env=None):

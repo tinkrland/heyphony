@@ -32,7 +32,7 @@ two of those are not webhooks and the difference is worth keeping straight. the 
 
 ## what actually runs here
 
-`bin/comms` is the one command, and it is deliberately a shim over `python3 -m comms.cli` so the module is the thing you can read. it answers `setup` (the plan per lane, in lane order, with the gate each one needs), `status` (every lane and whether it is open), `inbox` (what arrived, from the number's own inbox), `serve` (the catcher), `card` and `recognica` (the contact book), and `doctor`. the lane-specific verbs hang off the same command rather than spawning nine binaries: `join` and `audio` for meetings, `watch` for the monitoring lanes, `go-live` for the one lane that publishes, `signal` for the linked device, `signup` for what an account needs before it will answer.
+`bin/comms` is the one command, and it is deliberately a shim over `python3 -m comms.cli` so the module is the thing you can read. it answers `setup` (the plan per lane, in lane order, with the gate each one needs), `status` (every lane and whether it is open), `verify` and `receipts` (how a lane leaves `built`), `inbox` (what arrived, from the number's own inbox), `serve` (the catcher), `card` and `recognica` (the contact book), and `doctor`. the lane-specific verbs hang off the same command rather than spawning nine binaries: `join` and `audio` for meetings, `watch` for the monitoring lanes, `go-live` for the one lane that publishes, `signal` for the linked device, `signup` for what an account needs before it will answer.
 
 the modules are the ideas: `envelope.py` is the one shape and the refusal list, `gates.py` is the three signature schemes, `registry.py` finds folders instead of reading a list, `catcher.py` is the http routes and the store, `cards.py` is this repo's front door to the contact book, `signup.py` is what a carrier wants before it will talk, and `audio.py` is the microphone story per room.
 
@@ -47,7 +47,26 @@ five states, defined once in `envelope.py` as `STATES` with the one-line `MEANS`
 - **closed** the secret is unset. unset is closed, never open
 - **refused** a real blocker stands, and wiring will not remove it
 
-every row here sits at `built`, and that is the honest word: the shape and the gate are in this tree and the suite drives them, and nothing in this list has received a message from its carrier yet. the moment one arrives and is stored, that lane moves to `verified` and the page says which one, with the evidence named.
+### how a lane leaves built
+
+a lane cannot write `verified` into its own `LANE` dict. `state_for` raises if it tries, because a rung a
+lane can assert is a rung it can assert without a message. the rung is earned by a receipt, and a receipt
+is a pointer at a stored message:
+
+```
+bin/comms verify --lane whatsapp --envelope wa-1 --evidence "~/proof/wa-2026-11-30.png"
+```
+
+`verify` refuses a lane that does not exist, an id that is not in the inbox, a message that belongs to a
+different lane, and an evidence field that is empty, because "somewhere" is not where a human can look. it
+is idempotent: recording the same message twice keeps the first receipt rather than rewriting the proof.
+
+the receipt lives in `~/.local/share/telephony/receipts/<lane>.json` (or `HEYPHONY_RECEIPTS`), and `status`
+re-reads the message behind it every time. delete the message, or change it, and the lane drops back to
+`built`, which is the behaviour you want from evidence: it is a fact about the inbox rather than a note
+about the past. `bin/comms receipts` lists what is on file and whether each message is still there.
+
+every row here sits at `built`, and that is the honest word: the shape and the gate are in this tree and the suite drives them, and nothing in this list has received a message from its carrier yet. the moment one arrives and is stored, `bin/comms verify` records the receipt and that lane moves to `verified`, with the evidence named in the same json `status` already prints.
 
 ## the dependency runs one way
 

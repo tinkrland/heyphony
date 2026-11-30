@@ -44,6 +44,25 @@ def cmd_status(args):
     _out({"lanes": registry.states(), "reachable": registry.reachable()})
 
 
+def cmd_verify(args):
+    """record one stored message as a lane's proof, which is the only way a lane leaves `built`."""
+    from comms import receipts
+    said = receipts.record(args.lane, args.envelope, args.evidence, known=set(registry.lanes()))
+    _out(said)
+    return 0 if said.get("ok") else 2
+
+
+def cmd_receipts(args):
+    """the receipts on file, per lane, and whether the message behind each is still in the inbox."""
+    from comms import receipts
+    rows = receipts.all_receipts(lanes=list(registry.lanes()))
+    out = {}
+    for lane, said in rows.items():
+        out[lane] = dict(said, still_stored=receipts.still_stored(said))
+    _out({"receipts": out, "count": len(out),
+          "means": "a lane with a receipt whose message is still stored reads verified in status"})
+
+
 def cmd_inbox(args):
     from comms import number
     rows = number.inbox().read(since_days=args.since)
@@ -179,6 +198,13 @@ def build_parser():
     ex = sub.add_parser("exports", help="the export block the setup page embeds, generated from the lanes")
     ex.set_defaults(func=cmd_exports)
     st = sub.add_parser("status"); st.set_defaults(func=cmd_status)
+    v = sub.add_parser("verify", help="a stored message becomes a lane's proof, and the lane reads verified")
+    v.add_argument("--lane", required=True)
+    v.add_argument("--envelope", required=True, help="the id of the message in the inbox")
+    v.add_argument("--evidence", required=True, help="where a human can see it: a url, a path, or a date and carrier")
+    v.set_defaults(func=cmd_verify)
+    rc = sub.add_parser("receipts", help="the receipts on file and whether their messages are still stored")
+    rc.set_defaults(func=cmd_receipts)
     i = sub.add_parser("inbox"); i.add_argument("--lane"); i.add_argument("--since", type=float)
     i.set_defaults(func=cmd_inbox)
     w = sub.add_parser("serve"); w.add_argument("--port", type=int, default=8098)
@@ -226,8 +252,9 @@ def main(argv=None):
     if not getattr(args, "func", None):
         build_parser().print_help()
         return 2
-    args.func(args)
-    return 0
+    said = args.func(args)
+    # verbs that can fail already return a code; discarding it made `bin/comms` exit 0 on every refusal
+    return said if isinstance(said, int) else 0
 
 
 if __name__ == "__main__":

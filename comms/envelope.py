@@ -60,17 +60,31 @@ MEANS = {
 }
 
 
-def state_for(spec, env=None):
-    """closed when the gate is unset. a lane nobody opened is not 'ready'."""
+def state_for(spec, env=None, receipt=None):
+    """closed when the gate is unset. a lane nobody opened is not 'ready'.
+
+    `verified` is not a rung a LANE dict can claim: it needs a receipt, which is a stored message with an
+    id, so the rung is earned by evidence rather than asserted by the lane that wants it.
+    """
     claimed = spec.get("state", "designed")
     if claimed not in STATES:
         raise ValueError(f"{spec.get('name')} claims state {claimed!r}; the rungs are {', '.join(STATES)}")
+    if claimed == "verified":
+        raise ValueError(f"{spec.get('name')} claims verified in its dict; a receipt earns that rung, not a claim")
     env = env if env is not None else os.environ
-    if spec.get("state") == "refused":
+    if claimed == "refused":
         return {"lane": spec.get("name"), "state": "refused", "why": spec.get("evidence")}
     missing = [g for g in gates(spec) if not env.get(g)]
     if missing:
-        return {"lane": spec.get("name"), "state": "closed", "missing": missing,
+        said = {"lane": spec.get("name"), "state": "closed", "missing": missing,
                 "why": "credentials unset. unset is closed, never open"}
+        if receipt:
+            said["receipt"] = {"envelope_id": receipt.get("envelope_id"), "evidence": receipt.get("evidence")}
+            said["why"] += "; a receipt is on file, so the gate closing now is not the same as never having run"
+        return said
+    if receipt:
+        return {"lane": spec.get("name"), "state": "verified", "envelope_id": receipt.get("envelope_id"),
+                "evidence": receipt.get("evidence"), "means": MEANS["verified"],
+                "why": f"one real message is stored as {receipt.get('envelope_id')} and the receipt names where to see it"}
     return {"lane": spec.get("name"), "state": claimed, "evidence": spec.get("evidence"),
             "means": MEANS[claimed]}
