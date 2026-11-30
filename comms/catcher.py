@@ -6,7 +6,8 @@ lanes predate that shape and are named in `LEGACY` with the reason each is still
 
 the route answers with the lane's own status and body, except that a stored envelope is reported instead of
 the lane's placeholder: `{"stored": ..., "reason": ..., "lane": ...}`. a 204 is sent with no body at all,
-because kakaotalk reads the ack as an ack and nothing else.
+because kakaotalk reads the ack as an ack and nothing else. when a lane returns an `answer`, that method is the
+whole response body, because telegram executes it and ignores anything else we would have said.
 """
 import inspect
 import json
@@ -167,6 +168,15 @@ def make_handler(path=None, env=None):
                     if entry:
                         self._store(entry, channel)
                     self._reply(204)
+                    return
+                told = answer.get("answer")
+                if told:
+                    # telegram runs a method carried in the webhook's own response and reads nothing else, so a
+                    # stored-envelope report here is a button that spins until it times out. the envelope is
+                    # still stored first: the answer stops the spinner, it does not replace the intake.
+                    if entry:
+                        self._store(entry, channel)
+                    self._reply(status, told)
                     return
                 if entry:
                     self._reply(status, self._store(entry, channel))

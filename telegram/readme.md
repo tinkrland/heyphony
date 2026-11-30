@@ -33,6 +33,24 @@ is no username), `body` (text or caption), `thread` (the chat id, which is what 
 and `raw`. media-only messages normalise with an empty body and keep their raw payload, because
 dropping what we cannot read yet is worse than storing it.
 
+## a button press is an answer
+
+an inline keyboard button comes back as a `callback_query` rather than a message, and it is the one
+thing in telegram that is somebody answering rather than somebody talking. it normalises like a
+message, with the payload they chose as the body, the chat as the thread, and `reply_to` naming the
+message whose buttons were pressed. the press carries no clock of its own, so the envelope borrows
+the date of the message it hangs off rather than stamping it with now.
+
+the client shows a progress bar until `answerCallbackQuery` is called, so every press is answered,
+including the ones that are dropped: a group press, an inline press with no chat to check against
+the whitelist, and a stranger's press all come back 200 with the method in the body and nothing
+stored. a 403 there would make telegram retry a press already refused, and leave the button spinning.
+
+telegram runs a method carried in the webhook's own response, so the catcher sends that method as the
+whole body and stores the envelope separately. two honest limits: the docs say you cannot know
+whether that piggybacked call succeeded, and a press does not itself say yes or no, only which
+payload the button carried. what the payload means is the question's business.
+
 ## what does not
 
 sendmessage is a plain http call with a bot token, so replying is possible and deliberately narrow:

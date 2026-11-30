@@ -12,11 +12,11 @@ import os
 LANE = {
     "name": "telegram", "folder": "telegram",
     "carrier": "telegram bot api (http webhook)",
-    "intake": "secret-token header -> one envelope",
+    "intake": "secret-token header -> one envelope, and a button press answered in the response",
     "relay": "sendmessage, one chat at a time",
     "gate": ("TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET"),
     "state": "built",
-    "evidence": "one endpoint, one header and a group refusal, and the suite drives a good post, a 401 and a group; no real update has arrived",
+    "evidence": "one endpoint, one header, a group refusal and a button press answered from the webhook's own response, and the suite drives a good post, a 401, a group and a press; no real update has arrived",
 }
 
 
@@ -49,9 +49,13 @@ def allowed_chats(env=None):
 
 def normalize(update):
     """one update -> the umbrella's envelope, or a refusal with its reason."""
+    press = (update or {}).get("callback_query")
+    if press:
+        return _press(update, press)
     msg = (update or {}).get("message") or (update or {}).get("edited_message") or {}
     if not msg:
-        return {"ok": False, "why": "no message in this update (callbacks and receipts are intake too, just not yet)"}
+        return {"ok": False, "why": "no message in this update (receipts, joins and channel posts are not somebody "
+                                    "asking; a button press is, and arrives as callback_query)"}
     chat = msg.get("chat") or {}
     kind = chat.get("type", "")
     if kind in ("group", "supergroup", "channel"):
@@ -74,6 +78,46 @@ def normalize(update):
     }}
 
 
+def _press(update, press):
+    """a button press is somebody answering, and the payload is what they chose.
+
+    telegram gives the press no timestamp of its own, so the envelope carries the date of the message the
+    buttons hang off. that is the only clock telegram offers, and pretending the press happened now would be
+    inventing one.
+
+    the client shows a progress bar until answercallbackquery is called, so every press gets an answer even
+    when the press itself is dropped: a spinning button is worse than a refusal.
+    """
+    answer = {"method": "answerCallbackQuery", "callback_query_id": press.get("id")}
+    msg = press.get("message") or {}
+    chat = msg.get("chat") or {}
+    if not chat and press.get("inline_message_id"):
+        # bot api 10.5 lets the press arrive from an inline message, which carries no chat and so no whitelist
+        # can be checked. the press is answered and dropped rather than guessed at.
+        return {"ok": False, "why": "inline-message", "answer": answer,
+                "detail": "a press from an inline message has no chat, so nobody can be checked against the list"}
+    if chat.get("type", "") in ("group", "supergroup", "channel"):
+        return {"ok": False, "why": "group-reply", "answer": answer,
+                "detail": "a button in a room is still a room talking"}
+    who = press.get("from") or {}
+    return {"ok": True,
+            "envelope": {
+                "id": f"telegram:{update.get('update_id')}",
+                "channel": "telegram",
+                "direction": "in",
+                "sender": who.get("username") or str(who.get("id", "")),
+                "recipient": "bot",
+                "subject": "",
+                # a game button carries a short name instead of data, and it is still somebody pressing
+                "body": press.get("data") or press.get("game_short_name") or "",
+                "at": msg.get("date"),
+                "thread": str(chat.get("id", "")),
+                "reply_to": str(msg.get("message_id", "")),
+                "raw": update,
+            },
+            "answer": answer}
+
+
 def handle(raw_body, headers, env=None):
     """401 for a bad signature, 403 for a stranger, 200 for a person who asked."""
     env = env if env is not None else os.environ
@@ -86,11 +130,25 @@ def handle(raw_body, headers, env=None):
         return {"status": 400, "body": {"error": "not json"}}
     shaped = normalize(update)
     if not shaped["ok"]:
-        return {"status": 403, "body": {"error": shaped["why"], "detail": shaped.get("detail", "")}}
+        said = {"status": 403, "body": {"error": shaped["why"], "detail": shaped.get("detail", "")}}
+        if shaped.get("answer"):
+            # a press that is refused is still a press: the client is waiting for the spinner to stop, so the
+            # answer rides along and the refusal keeps its 200 rather than a 403 telegram would retry.
+            said = {"status": 200, "body": {"dropped": shaped["why"], "detail": shaped.get("detail", "")},
+                    "answer": shaped["answer"]}
+        return said
     chat_id = shaped["envelope"]["thread"]
     if chat_id not in allowed_chats(env):
+        if shaped.get("answer"):
+            # the press is answered and dropped: a stranger's button should stop spinning, and a 403 would make
+            # telegram retry a press we already decided not to take.
+            return {"status": 200, "body": {"dropped": "chat not whitelisted", "chat": chat_id},
+                    "answer": shaped["answer"]}
         return {"status": 403, "body": {"error": "chat not whitelisted", "chat": chat_id}}
-    return {"status": 200, "body": {"ok": True, "envelope": shaped["envelope"]}}
+    said = {"status": 200, "body": {"ok": True, "envelope": shaped["envelope"]}}
+    if shaped.get("answer"):
+        said["answer"] = shaped["answer"]
+    return said
 
 
 def reply_plan(chat_id, text, env=None):

@@ -157,6 +157,49 @@ class TestTelegram(unittest.TestCase):
         self.assertEqual(entry["thread"], "555")
         self.assertEqual(entry["id"], "telegram:9")
 
+    def press(self, chat=555, kind="private", data="approve:7", message_id=5, inline=False, game=None):
+        press = {"id": "cbq-1", "from": {"username": "ana", "id": 7}, "chat_instance": "ci"}
+        if inline:
+            press["inline_message_id"] = "inline-9"
+        else:
+            press["message"] = {"message_id": message_id, "date": 1793500000,
+                                "chat": {"id": chat, "type": kind}}
+        if game:
+            press["game_short_name"] = game
+        elif data:
+            press["data"] = data
+        return json.dumps({"update_id": 11, "callback_query": press})
+
+    def test_a_button_press_is_somebody_answering(self):
+        headers = {"x-telegram-bot-api-secret-token": "s3cret"}
+        said = self.tg.handle(self.press(), headers, self.env)
+        self.assertEqual(said["status"], 200)
+        entry = said["body"]["envelope"]
+        self.assertEqual(entry["body"], "approve:7")
+        self.assertEqual(entry["thread"], "555")
+        self.assertEqual(entry["reply_to"], "5", "the press names the message whose buttons were pressed")
+        self.assertEqual(entry["at"], 1793500000, "the press has no clock, so it borrows the message's date")
+        self.assertEqual(said["answer"], {"method": "answerCallbackQuery", "callback_query_id": "cbq-1"})
+
+    def test_every_press_gets_an_answer_because_the_client_spins_until_it_does(self):
+        headers = {"x-telegram-bot-api-secret-token": "s3cret"}
+        room = self.tg.handle(self.press(chat=-1001, kind="supergroup"), headers, self.env)
+        self.assertEqual(room["status"], 200, "a 403 would make telegram retry a press already refused")
+        self.assertEqual(room["body"]["dropped"], "group-reply")
+        self.assertNotIn("envelope", room["body"])
+        self.assertEqual(room["answer"]["method"], "answerCallbackQuery")
+        stranger = self.tg.handle(self.press(chat=999), headers, self.env)
+        self.assertEqual(stranger["body"]["dropped"], "chat not whitelisted")
+        self.assertIn("answer", stranger)
+        inline = self.tg.handle(self.press(inline=True), headers, self.env)
+        self.assertEqual(inline["body"]["dropped"], "inline-message")
+        self.assertIn("no chat", inline["body"]["detail"])
+
+    def test_a_game_button_is_a_press_with_a_short_name_instead_of_data(self):
+        said = self.tg.handle(self.press(data=None, game="quiz"),
+                              {"x-telegram-bot-api-secret-token": "s3cret"}, self.env)
+        self.assertEqual(said["body"]["envelope"]["body"], "quiz")
+
     def test_the_lane_is_discovered_by_the_registry(self):
         self.assertIn("telegram", registry.lanes())
         self.assertEqual(self.tg.LANE["state"], "built")
@@ -693,6 +736,20 @@ class TestTheCatcherCatchesEveryWebhookLane(unittest.TestCase):
         status, body = self.post(f"{base}/telegram", raw, {"X-Telegram-Bot-Api-Secret-Token": "s"})
         self.assertEqual(status, 200, body)
         self.assertEqual(stored[0]["body"], "hello from telegram")
+
+    def test_a_press_comes_back_as_the_method_telegram_runs(self):
+        env = {"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_WEBHOOK_SECRET": "s", "TELEGRAM_ALLOWED_CHATS": "42"}
+        base, stored = self.serve(env)
+        raw = json.dumps({"update_id": 8, "callback_query": {
+            "id": "cbq-9", "from": {"id": 42, "username": "sam"},
+            "message": {"message_id": 6, "date": 1781006400, "chat": {"id": 42, "type": "private"}},
+            "data": "yes"}})
+        status, body = self.post(f"{base}/telegram", raw, {"X-Telegram-Bot-Api-Secret-Token": "s"})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["method"], "answerCallbackQuery",
+                         "telegram reads the method from the webhook response and ignores anything else")
+        self.assertEqual(body["callback_query_id"], "cbq-9")
+        self.assertEqual(stored[0]["body"], "yes", "answering the press does not replace storing it")
 
     def test_a_404_lists_the_routes_that_do_exist(self):
         base, _ = self.serve({})

@@ -18,7 +18,7 @@ one folder per carrier, because a carrier is the unit of anything that can be do
 | `imessage` | photon spectrum | v0 signed webhook, verified against the raw body | `PHOTON_SIGNING_SECRET` | built |
 | `whatsapp` | waha | hmac webhook, sha256 or sha512, digits whitelist | `WAHA_HMAC_KEY` | built |
 | `signal` | signal-cli, linked device or registered number | the linked device's own message stream | `SIGNAL_CLI_URL` | built |
-| `telegram` | bot api | a secret-token header, then signed events | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` | built |
+| `telegram` | bot api | a secret-token header, then envelopes and button presses | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` | built |
 | `slack` | events api | url verification answered first, then signed events | `SLACK_SIGNING_SECRET` | built |
 | `discord` | gateway websocket, rest for replies | guild events and mentions, read only until addressed | `DISCORD_BOT_TOKEN` | built |
 | `meetings` | a browser in a spawnable, plus livekit for the audio | the room: speech, chat, transcript | `ZOOM_SDK_KEY`, `ZOOM_SDK_SECRET` | built |
