@@ -155,6 +155,22 @@ written later by somebody who was not there when it arrived, and an answer writt
 guess. `owed` lists those rows with their question, so `bin/comms replies` says "buk asked is the shop open"
 rather than "one reply pending", and a row that already carries its url is a request and is owed nothing.
 
+### one drain at a time
+
+draining is three steps: read the rows, send them, rewrite the file with what is left. a second drain starting
+between the first and the third reads the same rows and sends them again, so the person who wrote in gets the
+same answer twice, which is worse than getting it late.
+
+so each lane has a lock beside its queue, `comms/replies.py` takes it for the whole critical section, and a drain
+that finds it held reports `busy` and sends nothing at all rather than waiting. the loser is not an error: the
+winner is doing the work, and the exit code stays zero so a cron and a human running `--send` at the same moment
+do not look like a failure.
+
+the lock is advisory and local, which is the honest limit: `flock` holds across processes on one machine and says
+nothing to a second machine writing the same folder. sharing the queue over a network filesystem would need a
+different answer, and nobody is doing that today. the lock file is never unlinked, because deleting a lock file
+that another process is about to open is how two locks become one.
+
 ## the two rules every lane inherits
 
 ### unset means closed

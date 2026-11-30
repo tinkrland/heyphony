@@ -4,6 +4,8 @@ kakaotalk wants 204 inside a second and reads nothing after it, and its callback
 after the event. a reply plan that exists only in a 204's discarded body is a reply nobody sends, so the
 plan lands in a jsonl file and a sender picks it up while the token is still alive.
 """
+import contextlib
+import fcntl
 import json
 import os
 import time
@@ -15,6 +17,33 @@ TTL = 300
 def folder(env=None):
     env = env if env is not None else os.environ
     return Path(env.get("HEYPHONY_REPLIES") or (Path.home() / ".local" / "share" / "telephony" / "replies"))
+
+
+def lock_path(lane, env=None):
+    """one lock per lane, beside the queue rather than in it, and never unlinked: deleting a lock file races."""
+    return folder(env) / f"{lane}.lock"
+
+
+@contextlib.contextmanager
+def claim(lane, env=None):
+    """the right to drain this lane. yields False when somebody else holds it, rather than waiting.
+
+    a drain reads the rows, sends them and rewrites the file, which is three steps that a second drain can
+    interleave with. two of them then send the same row, and the person who wrote in gets the same answer twice.
+    so the three steps happen under one advisory lock, and the second drain reports busy instead of sending.
+    """
+    where = folder(env)
+    where.mkdir(parents=True, exist_ok=True)
+    handle = lock_path(lane, env).open("a+")
+    try:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (BlockingIOError, OSError):
+            yield False
+            return
+        yield True
+    finally:
+        handle.close()  # closing the handle releases the lock, so there is no second place to forget
 
 
 def queue(lane, plan, env=None, message=None):
@@ -150,11 +179,25 @@ def request_for(lane, plan, text=None, env=None, now=None):
 
 
 def drain(lane, env=None, now=None, send=None, text=None):
-    """send what is still alive, drop what died, and say which is which. a plan is removed only once it left."""
+    """send what is still alive, drop what died, and say which is which. a plan is removed only once it left.
+
+    the read, the sends and the rewrite are one critical section: a second drain of the same lane would
+    otherwise send rows the first has already sent, and a duplicate answer is worse than a late one.
+    """
     send = send or _post
+    with claim(lane, env=env) as held:
+        if not held:
+            return {"lane": lane, "busy": True, "sent": 0, "expired": 0, "failed": 0, "kept": None,
+                    "needs_text": 0, "results": [],
+                    "means": "another drain holds this lane, so this one sent nothing rather than send a row twice"}
+        return _drain(lane, env=env, now=now, send=send, text=text)
+
+
+def _drain(lane, env=None, now=None, send=None, text=None):
     rows = pending(lane, env=env, now=now)
     if not rows:
-        return {"lane": lane, "sent": 0, "expired": 0, "failed": 0, "kept": 0, "needs_text": 0, "results": []}
+        return {"lane": lane, "busy": False, "sent": 0, "expired": 0, "failed": 0, "kept": 0,
+                "needs_text": 0, "results": []}
     keep, results = [], []
     sent = expired = failed = needs_text = 0
     for row in rows:
@@ -194,7 +237,7 @@ def drain(lane, env=None, now=None, send=None, text=None):
                             "question": (row.get("message") or {}).get("body"),
                             "sent": False, "why": said.get("why")})
     kept = rewrite(lane, keep, env=env)
-    return {"lane": lane, "sent": sent, "expired": expired, "failed": failed, "needs_text": needs_text,
+    return {"lane": lane, "busy": False, "sent": sent, "expired": expired, "failed": failed, "needs_text": needs_text,
             "kept": kept["kept"], "results": results,
             "means": "a failed send stays queued; an expired one is dropped, because a late reply is not a reply; "
                      "a row that only holds a token waits for --text rather than being guessed at"}

@@ -18,6 +18,7 @@ import pathlib
 import re
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import unittest.mock
@@ -1871,6 +1872,84 @@ class TestTheOutboxSendsWhatTheAckCouldNot(unittest.TestCase):
         self.assertEqual(said["queues"]["kakaotalk"]["live"], 1)
         self.assertEqual(len(said["queues"]["kakaotalk"]["rows"]), 1)
 
+
+
+class TestOneDrainAtATime(unittest.TestCase):
+    """the read, the sends and the rewrite are three steps, and a second drain can interleave with all three."""
+
+    def setUp(self):
+        import tempfile
+        from comms import replies
+        self.replies = replies
+        self.env = {"HEYPHONY_REPLIES": tempfile.mkdtemp(), "KAKAO_BOT_TOKEN": "t"}
+
+    def _queue(self, n):
+        for i in range(n):
+            self.replies.queue("kakaotalk", {"callback_token": f"c{i}", "event_at": int(time.time()),
+                                             "target": "buk"}, env=self.env,
+                               message={"id": i, "body": "is the shop open", "at": 1})
+
+    def test_a_second_drain_reports_busy_instead_of_sending_again(self):
+        self._queue(1)
+        sends = []
+        with self.replies.claim("kakaotalk", env=self.env) as held:
+            self.assertTrue(held)
+            said = self.replies.drain("kakaotalk", env=self.env, send=lambda plan: sends.append(plan) or {"sent": True},
+                                      text="yes")
+        self.assertTrue(said["busy"])
+        self.assertEqual(said["sent"], 0)
+        self.assertEqual(sends, [], "a busy drain must send nothing at all")
+        self.assertIn("twice", said["means"])
+
+    def test_the_lock_is_given_back_when_the_drain_finishes(self):
+        self._queue(1)
+        self.replies.drain("kakaotalk", env=self.env, send=lambda plan: {"sent": True}, text="yes")
+        self.assertFalse(self.replies.drain("kakaotalk", env=self.env, send=lambda plan: {"sent": True})["busy"])
+
+    def test_the_lock_is_given_back_when_the_sender_raises(self):
+        self._queue(1)
+
+        def explode(plan):
+            raise RuntimeError("the carrier hung up")
+        with self.assertRaises(RuntimeError):
+            self.replies.drain("kakaotalk", env=self.env, send=explode, text="yes")
+        after = self.replies.drain("kakaotalk", env=self.env, send=lambda plan: {"sent": True}, text="yes")
+        self.assertFalse(after["busy"])
+        self.assertEqual(after["sent"], 1, "a raise leaves the row on disk, so the retry still has it")
+
+    def test_two_drains_running_at_once_send_each_row_once(self):
+        self._queue(6)
+        sends, guard = [], threading.Lock()
+
+        def slow(plan):
+            with guard:
+                sends.append(plan["body"]["skillResponse"]["template"]["outputs"][0]["simpleText"]["text"])
+            time.sleep(0.05)
+            return {"sent": True, "status": 200}
+
+        results = []
+        def run():
+            results.append(self.replies.drain("kakaotalk", env=self.env, send=slow, text="yes"))
+
+        threads = [threading.Thread(target=run) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
+        self.assertEqual(len(sends), 6, f"six rows, six sends, not one duplicate: {len(sends)}")
+        self.assertEqual(sum(row["sent"] for row in results), 6)
+        self.assertTrue(any(row["busy"] for row in results), "the losers should say they were busy")
+
+    def test_a_lock_file_is_not_a_lane(self):
+        self._queue(1)
+        self.replies.drain("kakaotalk", env=self.env, send=lambda plan: {"sent": True})  # no words, so the row stays
+        self.assertEqual(self.replies.lanes(env=self.env), ["kakaotalk"])
+        self.assertTrue(self.replies.lock_path("kakaotalk", env=self.env).is_file(), "the lock lives beside the queue")
+
+    def test_the_page_says_why_the_lock_exists(self):
+        page = (ROOT / "readme.md").read_text()
+        self.assertIn("one drain at a time", page)
+        self.assertIn("twice", page)
 
 
 if __name__ == "__main__":
