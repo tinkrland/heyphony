@@ -68,7 +68,9 @@ def kind_for(mime=None, name=None, said=None):
     if said.startswith("video/"):
         return "video"
     if said.startswith("audio/"):
-        return "voice" if (name or "").lower().endswith((".ogg", ".opus")) else "audio"
+        # a voice note is opus in an ogg, and whatsapp sends it with no filename at all: the mime says so
+        said_voice = "ogg" in said or "opus" in said
+        return "voice" if (said_voice or (name or "").lower().endswith((".ogg", ".opus"))) else "audio"
     return "file"
 
 

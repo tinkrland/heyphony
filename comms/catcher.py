@@ -85,6 +85,30 @@ def _attachments(payload):
     return media.parts(out)
 
 
+def _waha_media(payload):
+    """waha hands a url when it downloaded the file, and a mimetype with no url when it did not.
+
+    `hasMedia` true with a null url is the normal case when MEDIA_DOWNLOAD is off, and it is not a failure to
+    report as one: the part keeps the message id and says what would fetch it, rather than inventing a url or
+    dropping the fact that somebody sent a photo.
+    """
+    if not (payload or {}).get("hasMedia"):
+        return None
+    held = payload.get("media") or {}
+    mime, name, url = held.get("mimetype"), held.get("filename"), held.get("url")
+    if held.get("error"):
+        note = f"waha could not download it: {held['error']}"
+    elif url:
+        note = "waha's own media url"
+    else:
+        note = "waha did not download it: MEDIA_DOWNLOAD is off, so the id is all that was kept"
+    try:
+        return media.parts([media.part(media.kind_for(mime, name), url=url, mime=mime, name=name,
+                                       id=payload.get("id"), auth=note)])
+    except ValueError:
+        return None
+
+
 def normalize(channel, payload):
     """the legacy path: three lanes whose intake is shaped here rather than in the lane."""
     if channel == "email":
@@ -103,7 +127,8 @@ def normalize(channel, payload):
     entry = envelope.envelope(channel, id=pick(payload, "message_id", "id", "guid"),
                               sender=sender, recipient=pick(payload, "to", "chatId"),
                               subject=subject, body=body, at=pick(payload, "date", "timestamp", "at"),
-                              media=_attachments(payload) if channel == "email" else None,
+                              media=_attachments(payload) if channel == "email" else (
+                                  _waha_media(payload) if channel == "whatsapp" else None),
                               raw=payload)
     if not entry["at"]:
         entry["at"] = int(time.time())

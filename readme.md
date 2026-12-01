@@ -162,9 +162,14 @@ separate act.
 album share a timestamp and have no caption, so without them the second is dropped as a retry of the first.
 
 a lane that has not read its carrier's media shape says so in its `LANE` dict, and the suite fails a lane with
-no `media` key at all. six lanes are wired today (telegram, slack, line, viber, wechat and email); whatsapp,
+no `media` key at all. seven lanes are wired today (telegram, slack, line, viber, wechat, email and whatsapp);
 signal, imessage, discord, meetings, streaming and kakaotalk name what they have not read rather than storing
 an empty body and calling it a message.
+
+whatsapp is the one worth a sentence, because waha's own docs describe two honest states: it hands a url when it
+downloaded the file, and a mimetype with a null url when `MEDIA_DOWNLOAD` is off. the second is not a failure to
+report as one, so the part keeps the message id and says what would fetch it, and a voice note is read from the
+mime rather than a filename whatsapp does not send.
 
 ## the card, so nobody pastes a chat again
 

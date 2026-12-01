@@ -2856,7 +2856,8 @@ class TestAPhotoIsStillAMessage(unittest.TestCase):
         for name, spec in self.registry.lanes().items():
             said = spec.get("media")
             self.assertTrue(said, f"{name} has no media key: a lane that stays quiet stores an empty body")
-            self.assertTrue(said == "wired" or said.startswith("unread:"), f"{name} says {said!r}")
+            self.assertTrue(said == "wired" or said.startswith(("wired:", "unread:")),
+                            f"{name} says {said!r}")
 
     def test_the_envelope_always_has_the_key_even_when_there_is_no_media(self):
         from comms import envelope
@@ -2867,6 +2868,58 @@ class TestAPhotoIsStillAMessage(unittest.TestCase):
         page = (ROOT / "readme.md").read_text()
         self.assertIn("a photo with no caption is still a message", page)
         self.assertIn("what never goes in a part is the bytes", page)
+
+
+class TestWhatsAppHandsAPhotoWithOrWithoutAUrl(unittest.TestCase):
+    """waha's docs name two states: a url when it downloaded the file, and a mimetype with no url when it did not."""
+
+    def setUp(self):
+        from comms import catcher
+        self.catcher = catcher
+        self.payload = {"id": "true_1@c.us_X", "from": "111@c.us", "to": "222@c.us", "timestamp": 1767000000,
+                        "body": "check this", "hasMedia": True,
+                        "media": {"url": "http://localhost:3000/api/files/X.jpg", "mimetype": "image/jpeg",
+                                  "filename": None, "error": None}}
+
+    def test_a_downloaded_photo_is_a_part_and_the_caption_stays_the_body(self):
+        entry = self.catcher.normalize("whatsapp", self.payload)
+        self.assertEqual(entry["body"], "check this")
+        self.assertEqual(entry["media"][0]["kind"], "photo")
+        self.assertEqual(entry["media"][0]["url"], "http://localhost:3000/api/files/X.jpg")
+        self.assertEqual(entry["media"][0]["mime"], "image/jpeg")
+
+    def test_a_photo_waha_did_not_download_keeps_the_id_and_invents_no_url(self):
+        self.payload["media"]["url"] = None
+        part = self.catcher.normalize("whatsapp", self.payload)["media"][0]
+        self.assertIsNone(part["url"])
+        self.assertEqual(part["id"], "true_1@c.us_X")
+        self.assertIn("MEDIA_DOWNLOAD", part["auth"])
+
+    def test_wahas_own_download_error_is_the_note_rather_than_a_guess(self):
+        self.payload["media"].update({"url": None, "error": "download timed out"})
+        self.assertIn("download timed out", self.catcher.normalize("whatsapp", self.payload)["media"][0]["auth"])
+
+    def test_no_media_means_no_media_key_full_of_nothing(self):
+        self.payload["hasMedia"] = False
+        self.assertIsNone(self.catcher.normalize("whatsapp", self.payload)["media"])
+
+    def test_a_voice_note_is_read_from_the_mime_because_whatsapp_sends_no_filename(self):
+        self.payload.update({"body": "", "media": {"url": None, "mimetype": "audio/ogg; codecs=opus",
+                                                   "filename": None, "error": None}})
+        entry = self.catcher.normalize("whatsapp", self.payload)
+        self.assertEqual(entry["media"][0]["kind"], "voice")
+        self.assertFalse(entry["body"], "a voice note with no caption has no body, and the part carries it")
+
+    def test_the_lane_says_wired_and_names_where_the_shaping_happens(self):
+        from comms import registry
+        said = registry.lanes()["whatsapp"]["media"]
+        self.assertTrue(said.startswith("wired:"), said)
+        self.assertIn("comms/catcher.py", said)
+
+    def test_the_page_counts_seven_and_no_longer_calls_whatsapp_unread(self):
+        page = (ROOT / "readme.md").read_text()
+        self.assertIn("seven lanes are wired today", page)
+        self.assertIn("email and whatsapp", page)
 
 
 if __name__ == "__main__":
