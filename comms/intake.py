@@ -21,7 +21,7 @@ import os
 import time
 from pathlib import Path
 
-from comms import number
+from comms import media, number
 
 WINDOW = 86400  # carriers retry for hours; a key older than a day is not a retry any more
 CAP = 5000      # and the file stays small enough to read on every post
@@ -53,6 +53,10 @@ def key(entry):
     if said:
         return f"{lane}|{thread}|{said}"
     body = "|".join(str(entry.get(f) or "") for f in ("sender", "at", "subject", "body"))
+    # two photos sent as one album carry one timestamp and no caption: without the parts, the second is a duplicate
+    held = media.dedupe(entry)
+    if held:
+        body = f"{body}|{held}"
     digest = hashlib.sha256(body.encode("utf-8", "replace")).hexdigest()[:16]
     return f"{lane}|{thread}|h:{digest}"
 

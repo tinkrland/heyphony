@@ -137,9 +137,34 @@ the dependency shows up as exactly one call, in `comms/number.py`: the inbox a m
 
 ## one envelope, so an agent reads one shape
 
-every lane normalises to the same entry: an id, a channel, a direction, a sender, a recipient, a subject, a body, a timestamp, a thread, a reply-to and the raw payload. the agent should not have to know that a whatsapp message arrived as an hmac signed json body and an imessage arrived over v0. it reads one shape, and the shape is the same one `heyphony open` already emits for texts and voicemail.
+every lane normalises to the same entry: an id, a channel, a direction, a sender, a recipient, a subject, a body, its media, a timestamp, a thread, a reply-to and the raw payload. the agent should not have to know that a whatsapp message arrived as an hmac signed json body and an imessage arrived over v0. it reads one shape, and the shape is the same one `heyphony open` already emits for texts and voicemail.
 
 the envelope is also where the refusals live. a payload that cannot be normalised is stored with its raw bytes and a reason, never dropped, because "the webhook fired and we could not read it" is a fact worth keeping. and the refusals themselves are a fixed list rather than a judgement made per lane: a voip did is not a verification channel, texts do not arrive over sip, a group is never whitelisted, a monitoring lane does not get a mouth, and no official api means no lane rather than a scraper in borrowed cookies.
+
+### a photo with no caption is still a message
+
+the envelope held text and nothing else, and thirteen carriers made that a lie in three different ways: a
+screenshot of a broken invoice arrived as an empty body on telegram, as the literal string `[image]` on line
+and viber, and on slack it was refused outright as "a message with no text: an upload", which is the worst of
+the three because nothing was stored at all.
+
+so a body can now carry `media`: a list of parts, each naming what a person would call it (`photo`, `video`,
+`voice`, `audio`, `file`, `sticker`), where it can be read (a url that opens, or an id plus the token that
+fetches it), and what reading it costs. a part that cannot be read says which token it needs rather than
+inventing a url. the caption stays the body, because the caption is what the person typed.
+
+what never goes in a part is the bytes. the inbox is a jsonl read on every post, and a five megabyte photo
+would be seven megabytes of base64 nobody opens, so the part names where the file lives and the reading is a
+separate act.
+
+`media.describe` is what the short list shows where a body would be, so a caption-less album reads as
+"3 photos" rather than a blank row, and `intake` includes the parts in its dedupe key: two photos sent as one
+album share a timestamp and have no caption, so without them the second is dropped as a retry of the first.
+
+a lane that has not read its carrier's media shape says so in its `LANE` dict, and the suite fails a lane with
+no `media` key at all. six lanes are wired today (telegram, slack, line, viber, wechat and email); whatsapp,
+signal, imessage, discord, meetings, streaming and kakaotalk name what they have not read rather than storing
+an empty body and calling it a message.
 
 ## the card, so nobody pastes a chat again
 

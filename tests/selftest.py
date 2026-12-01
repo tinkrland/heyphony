@@ -2721,5 +2721,153 @@ class TestACarrierSaysWaitAndTheTreeBelievesIt(unittest.TestCase):
         self.assertEqual(report["held"], {})
 
 
+class TestAPhotoIsStillAMessage(unittest.TestCase):
+    """the envelope held text and nothing else, and a screenshot with no caption arrived as an empty body."""
+
+    def setUp(self):
+        from comms import catcher, media, queue, registry
+        self.media, self.queue, self.catcher, self.registry = media, queue, catcher, registry
+        self.telegram = registry._load("telegram")
+        self.slack = registry._load("slack")
+        self.line = registry._load("line")
+        self.viber = registry._load("viber")
+        self.wechat = registry._load("wechat")
+
+    def test_a_part_has_every_key_so_a_reader_never_asks_whether_it_exists(self):
+        held = self.media.part("photo", url="https://x/a.jpg", mime="image/jpeg", size="1200")
+        self.assertEqual(set(held), set(self.media.KEYS))
+        self.assertEqual(held["bytes"], 1200)
+        self.assertIsNone(held["id"])
+
+    def test_a_kind_that_is_not_a_kind_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.media.part("screenshot")
+        with self.assertRaises(ValueError):
+            self.media.part("")
+
+    def test_a_part_that_says_nothing_about_where_it_lives_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.media.part("photo", mime="image/jpeg")
+
+    def test_the_carrier_decides_the_kind_and_the_extension_only_helps(self):
+        self.assertEqual(self.media.kind_for("image/png"), "photo")
+        self.assertEqual(self.media.kind_for("audio/ogg", "note.ogg"), "voice")
+        self.assertEqual(self.media.kind_for("audio/mpeg", "song.mp3"), "audio")
+        self.assertEqual(self.media.kind_for("application/pdf", "invoice.pdf"), "file")
+        self.assertEqual(self.media.kind_for("image/png", said="sticker"), "sticker")
+
+    def test_an_album_is_capped_rather_than_growing_the_envelope(self):
+        many = [{"kind": "photo", "url": f"https://x/{n}.jpg"} for n in range(30)]
+        self.assertEqual(len(self.media.parts(many)), self.media.CAP)
+        self.assertIsNone(self.media.parts([{"url": "no kind"}, "not a dict"]))
+
+    def test_two_photos_in_one_album_are_two_messages(self):
+        a = {"body": "", "media": [{"kind": "photo", "id": "one"}]}
+        b = {"body": "", "media": [{"kind": "photo", "id": "two"}]}
+        self.assertNotEqual(self.media.dedupe(a), self.media.dedupe(b))
+        self.assertEqual(self.media.dedupe(a), self.media.dedupe({"body": "", "media": [{"kind": "photo", "id": "one"}]}))
+        self.assertEqual(self.media.dedupe({"body": "hi"}), "")
+
+    def test_intake_keeps_both_photos_of_one_album(self):
+        """two caption-less photos share a timestamp, so without the parts the second reads as a retry."""
+        from comms import intake
+        a = {"channel": "telegram", "thread": "t", "at": 1781000000, "sender": "sam", "body": "",
+             "media": [{"kind": "photo", "id": "one"}]}
+        b = dict(a, media=[{"kind": "photo", "id": "two"}])
+        self.assertNotEqual(intake.key(a), intake.key(b))
+        self.assertEqual(intake.key(a), intake.key(dict(a)))
+
+    def test_the_short_list_shows_what_was_sent_rather_than_a_blank_row(self):
+        photo = self.media.part("photo", id="f1", auth="bot token")
+        row = {"id": "1", "channel": "telegram", "thread": "t", "at": 100, "body": "", "media": [photo, photo]}
+        with tempfile.TemporaryDirectory() as tmp:
+            waiting = self.queue.pending([row], env={"HEYPHONY_HANDLED": f"{tmp}/h.jsonl"}, now=200)
+        self.assertEqual(waiting[0]["gist"], "2 photos")
+        said = self.media.describe({"body": "", "media": None})
+        self.assertIn("not read", said)
+
+    def test_telegram_hands_an_id_and_the_token_that_fetches_it(self):
+        update = {"update_id": 7, "message": {"message_id": 1, "from": {"id": 5}, "chat": {"id": 5},
+                  "date": 1781000000, "caption": "look",
+                  "photo": [{"file_id": "small", "width": 90, "height": 90},
+                            {"file_id": "big", "width": 1280, "height": 960, "file_size": 400000}]}}
+        said = self.telegram.normalize(update)
+        held = said["envelope"]["media"]
+        self.assertEqual(len(held), 1, "one photo message is one part, at its biggest size")
+        self.assertEqual(held[0]["id"], "big")
+        self.assertIsNone(held[0]["url"])
+        self.assertEqual(held[0]["auth"], "bot token")
+        self.assertEqual(said["envelope"]["body"], "look")
+
+    def test_telegram_stores_a_photo_with_no_caption_instead_of_refusing_it(self):
+        update = {"update_id": 8, "message": {"message_id": 2, "from": {"id": 5}, "chat": {"id": 5},
+                  "date": 1781000000, "photo": [{"file_id": "big", "width": 10, "height": 10}]}}
+        said = self.telegram.normalize(update)
+        self.assertTrue(said["ok"], said)
+        self.assertEqual(said["envelope"]["body"], "")
+        self.assertEqual(said["envelope"]["media"][0]["kind"], "photo")
+
+    def test_slack_no_longer_refuses_an_upload(self):
+        payload = {"type": "event_callback", "event": {"type": "message", "channel": "C1", "ts": "1781000000.1",
+                   "files": [{"id": "F1", "name": "shot.png", "mimetype": "image/png", "size": 900,
+                              "url_private_download": "https://files.slack.com/a"}]}}
+        said = self.slack.normalize(payload)
+        self.assertTrue(said["ok"], said)
+        self.assertEqual(said["envelope"]["media"][0]["kind"], "photo")
+        self.assertEqual(said["envelope"]["media"][0]["url"], "https://files.slack.com/a")
+        self.assertEqual(said["envelope"]["media"][0]["auth"], "bot token", "the url is private without one")
+
+    def test_a_slack_message_with_neither_text_nor_file_is_still_refused(self):
+        payload = {"type": "event_callback", "event": {"type": "message", "channel": "C1", "ts": "1781000000.1",
+                   "subtype": "channel_join"}}
+        self.assertFalse(self.slack.normalize(payload)["ok"])
+
+    def test_line_and_viber_stop_inventing_a_bracket_word(self):
+        line = {"events": [{"type": "message", "webhookEventId": "e1", "timestamp": 1781000000,
+                "source": {"userId": "U1"}, "replyToken": "r1",
+                "message": {"id": "m1", "type": "image"}}]}
+        said = self.line.normalize(line)
+        self.assertEqual(said["envelope"]["body"], "")
+        self.assertEqual(said["envelope"]["media"][0]["id"], "m1")
+        self.assertEqual(said["envelope"]["media"][0]["auth"], "channel token")
+        viber = {"event": "message", "timestamp": 1781000000, "message_token": 9, "sender": {"id": "s"},
+                 "message": {"type": "picture", "media": "https://dl.viber.com/a.jpg"}}
+        held = self.viber.normalize(viber)["envelope"]["media"]
+        self.assertEqual(held[0]["kind"], "photo")
+        self.assertEqual(held[0]["url"], "https://dl.viber.com/a.jpg")
+
+    def test_wecom_keeps_the_id_and_the_url_it_also_has(self):
+        xml = ("<xml><MsgType>image</MsgType><FromUserName>sam</FromUserName><CreateTime>1781000000</CreateTime>"
+               "<MediaId>MID1</MediaId><PicUrl>https://qyapi.weixin.qq.com/a.jpg</PicUrl></xml>")
+        said = self.wechat.normalize(xml)
+        self.assertTrue(said["ok"], said)
+        held = said["envelope"]["media"][0]
+        self.assertEqual((held["id"], held["url"], held["auth"]), ("MID1", "https://qyapi.weixin.qq.com/a.jpg", "corp secret"))
+
+    def test_an_email_attachment_is_a_part_and_a_nameless_one_is_skipped(self):
+        held = self.catcher._attachments({"attachments": [
+            {"content_type": "image/png"},
+            {"content_type": "application/pdf", "filename": "invoice.pdf", "size": 2000,
+             "download_url": "https://x/i.pdf"}]})
+        self.assertEqual(len(held), 1, "an attachment that names nothing is skipped, not raised")
+        self.assertEqual((held[0]["kind"], held[0]["name"], held[0]["bytes"]), ("file", "invoice.pdf", 2000))
+
+    def test_every_lane_says_what_it_does_with_media(self):
+        for name, spec in self.registry.lanes().items():
+            said = spec.get("media")
+            self.assertTrue(said, f"{name} has no media key: a lane that stays quiet stores an empty body")
+            self.assertTrue(said == "wired" or said.startswith("unread:"), f"{name} says {said!r}")
+
+    def test_the_envelope_always_has_the_key_even_when_there_is_no_media(self):
+        from comms import envelope
+        self.assertIn("media", envelope.KEYS)
+        self.assertIn("media", envelope.envelope("telegram", body="hi"))
+
+    def test_the_page_says_what_a_photo_with_no_caption_is(self):
+        page = (ROOT / "readme.md").read_text()
+        self.assertIn("a photo with no caption is still a message", page)
+        self.assertIn("what never goes in a part is the bytes", page)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

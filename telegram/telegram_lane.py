@@ -9,12 +9,15 @@ import hmac
 import json
 import os
 
+from comms import media
+
 LANE = {
     "name": "telegram", "folder": "telegram",
     "carrier": "telegram bot api (http webhook)",
     "intake": "secret-token header -> one envelope, and a button press answered in the response",
     "relay": "sendmessage, one chat at a time",
     "gate": ("TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET"),
+    "media": "wired",
     "state": "built",
     "evidence": "one endpoint, one header, a group refusal and a button press answered from the webhook's own response, and the suite drives a good post, a 401, a group and a press; no real update has arrived",
 }
@@ -47,6 +50,24 @@ def allowed_chats(env=None):
     return {c.strip() for c in raw.split(",") if c.strip()}
 
 
+def _media(msg):
+    """telegram hands file ids, not urls: the part carries the id and the token that fetches it."""
+    out = []
+    photos = msg.get("photo") or []
+    if photos:
+        biggest = max(photos, key=lambda p: (p.get("width") or 0) * (p.get("height") or 0))
+        out.append(media.part("photo", id=biggest.get("file_id"), size=biggest.get("file_size"),
+                              auth="bot token"))
+    for field, kind in (("document", "file"), ("voice", "voice"), ("audio", "audio"),
+                        ("video", "video"), ("video_note", "video"), ("sticker", "sticker")):
+        item = msg.get(field)
+        if isinstance(item, dict):
+            out.append(media.part(kind, id=item.get("file_id"), mime=item.get("mime_type"),
+                                  name=item.get("file_name"), size=item.get("file_size"),
+                                  auth="bot token"))
+    return media.parts(out)
+
+
 def normalize(update):
     """one update -> the umbrella's envelope, or a refusal with its reason."""
     press = (update or {}).get("callback_query")
@@ -63,7 +84,11 @@ def normalize(update):
     who = msg.get("from") or {}
     sender = who.get("username") or str(who.get("id", ""))
     text = msg.get("text") or msg.get("caption") or ""
+    held = _media(msg)
+    if not text and not held:
+        return {"ok": False, "why": "no text and no media: a service message, not somebody asking"}
     return {"ok": True, "envelope": {
+        "media": held,
         "id": f"telegram:{update.get('update_id')}",
         "channel": "telegram",
         "direction": "in",

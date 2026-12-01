@@ -15,6 +15,7 @@ LANE = {
     "intake": "hmac webhook -> one envelope",
     "relay": "the same session the human uses",
     "gate": ("WAHA_HMAC_KEY",),
+    "media": "unread: waha nests media under payload.media and payload._data, and this lane has not read which one holds the url",
     "state": "built",
     "evidence": "the hmac and the digits whitelist are here, and the suite drives a signed post and a group refusal; no real message has arrived",
 }

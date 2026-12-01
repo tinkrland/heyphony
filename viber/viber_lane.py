@@ -18,6 +18,8 @@ import hmac
 import json
 import os
 
+from comms import media
+
 SEND = "https://chatapi.viber.com/pa/send_message"
 SET_WEBHOOK = "https://chatapi.viber.com/pa/set_webhook"
 
@@ -27,6 +29,7 @@ LANE = {
     "intake": "path secret plus a sender whitelist -> one envelope per message callback",
     "relay": "send_message, one subscriber at a time",
     "gate": ("VIBER_AUTH_TOKEN", "VIBER_WEBHOOK_SECRET"),
+    "media": "wired",
     "state": "built",
     "evidence": "the send path, the callback shape and the whitelist are here, read from the carrier's own page "
                 "on 2026-11-30, and the suite drives a message, a stranger and a bad path secret; no real "
@@ -59,6 +62,16 @@ def allowed_users(env=None):
     return {u.strip() for u in (env.get("VIBER_ALLOWED_USERS") or "").split(",") if u.strip()}
 
 
+def _media(message):
+    """viber hands a url, and the part keeps it as it came."""
+    kind = {"picture": "photo", "video": "video", "file": "file", "sticker": "sticker"}
+    said = kind.get(message.get("type"))
+    if not said:
+        return None
+    return media.parts([media.part(said, url=message.get("media"), name=message.get("file_name"),
+                                   size=message.get("size"))])
+
+
 def normalize(callback):
     """one callback -> the umbrella's envelope, or a refusal with its reason."""
     event = (callback or {}).get("event")
@@ -68,10 +81,8 @@ def normalize(callback):
         return {"ok": False, "why": f"event {event} is intake too, just not a message"}
     sender = (callback or {}).get("sender") or {}
     message = (callback or {}).get("message") or {}
-    if message.get("type") and message.get("type") != "text":
-        body = f"[{message.get('type')}]"
-    else:
-        body = message.get("text") or ""
+    held = _media(message)
+    body = message.get("text") or ""
     return {"ok": True, "envelope": {
         "id": f"viber:{callback.get('message_token')}",
         "channel": "viber",
@@ -80,6 +91,7 @@ def normalize(callback):
         "recipient": "bot",
         "subject": "",
         "body": body,
+        "media": held,
         "at": callback.get("timestamp"),
         "thread": sender.get("id") or "",
         "reply_to": "",

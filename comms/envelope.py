@@ -14,7 +14,7 @@ state values, defined once and used everywhere:
 import os
 
 KEYS = ("id", "channel", "direction", "sender", "recipient", "subject",
-        "body", "at", "thread", "reply_to", "raw")
+        "body", "media", "at", "thread", "reply_to", "raw")
 
 REFUSED = {
     "otp-by-did": "a voip did is refused as a verification channel, so no lane may promise otherwise",
@@ -27,6 +27,7 @@ REFUSED = {
 RULES = [
     "unset credentials close a lane, they never open it",
     "a config file is not proof; a lane is proven by one real message",
+    "text-is-not-the-message; a photo with no caption is still somebody asking",
     "renders, never publishes, except streaming where the human presses go live",
 ]
 

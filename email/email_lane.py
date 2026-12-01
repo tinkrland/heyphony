@@ -21,6 +21,7 @@ LANE = {
     "intake": "webhook -> one envelope in the shared jsonl inbox",
     "relay": "smtp only, gated by SMTP_URL",
     "gate": ("CARLYEMAIL_SIGNING_SECRET", "HEYPHONY_MAIL_SECRET"),
+    "media": "wired",
     "state": "built",
     "evidence": "the signature, the whitelist and the normalisation are here, and the suite drives a signed post through them; no real mail has arrived",
 }

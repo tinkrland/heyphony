@@ -20,6 +20,8 @@ import hashlib
 import hmac
 import json
 import os
+
+from comms import media
 import struct
 import xml.etree.ElementTree as ElementTree
 
@@ -29,6 +31,7 @@ LANE = {
     "intake": "sha1 signature over the encrypted body, then aes-256-cbc -> one envelope per text message",
     "relay": "group robot webhook, one key at a time",
     "gate": ("WECOM_TOKEN", "WECOM_ENCODING_AES_KEY", "WECOM_ROBOT_KEY"),
+    "media": "wired",
     "state": "built",
     "evidence": "the signature, the aes decrypt and the robot send are here, read from the carrier's own callback "
                 "page on 2026-11-30, and the suite drives a real encrypt and decrypt round trip; no real callback "
@@ -117,14 +120,28 @@ def verify_url(token, msg_signature, timestamp, nonce, echostr, env=None):
     return {"status": 200, "plain": message, "receive_id": receive_id}
 
 
+def _media(kind, message_xml):
+    """wecom names a MediaId that its own api fetches, and a picture also carries a PicUrl that opens."""
+    said = {"image": "photo", "voice": "voice", "video": "video", "file": "file"}.get(kind)
+    if not said:
+        return None
+    media_id = _xml_field(message_xml, "MediaId")
+    url = _xml_field(message_xml, "PicUrl") if said == "photo" else ""
+    if not media_id and not url:
+        return None
+    return media.parts([media.part(said, id=media_id, url=url, name=_xml_field(message_xml, "FileName"),
+                                   auth="corp secret" if media_id else None)])
+
+
 def normalize(message_xml, receive_id=""):
     """one decrypted message -> the umbrella's envelope, or a refusal with its reason."""
     kind = _xml_field(message_xml, "MsgType")
     if not kind:
         return {"ok": False, "why": "no MsgType in this message: it is not a wecom message body"}
-    if kind != "text":
-        return {"ok": False, "why": f"MsgType {kind} is intake too, just not a message"}
     sender = _xml_field(message_xml, "FromUserName")
+    held = _media(kind, message_xml)
+    if kind != "text" and not held:
+        return {"ok": False, "why": f"MsgType {kind} is intake too, just not a message"}
     body = _xml_field(message_xml, "Content")
     return {"ok": True, "envelope": {
         "id": f"wechat:{_xml_field(message_xml, 'MsgId') or _xml_field(message_xml, 'CreateTime')}",
@@ -134,6 +151,7 @@ def normalize(message_xml, receive_id=""):
         "recipient": receive_id or _xml_field(message_xml, "ToUserName"),
         "subject": "",
         "body": body,
+        "media": held,
         "at": _xml_field(message_xml, "CreateTime"),
         "thread": sender,
         "reply_to": "",

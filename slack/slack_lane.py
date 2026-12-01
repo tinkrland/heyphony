@@ -1,7 +1,7 @@
 """slack: the events api, signed with the same v0 scheme as imessage."""
 import os
 
-from comms import gates
+from comms import gates, media
 
 LANE = {
     "name": "slack", "folder": "slack",
@@ -9,6 +9,7 @@ LANE = {
     "intake": "signed event -> one envelope",
     "relay": "chat.postMessage with a bot token",
     "gate": ("SLACK_SIGNING_SECRET",),
+    "media": "wired",
     "state": "built",
     "evidence": "url verification is answered first, an event callback becomes one envelope, and the suite drives both through the catcher; no real event has arrived",
 }
@@ -17,6 +18,20 @@ LANE = {
 def verify(raw_body, headers, env=None):
     env = env if env is not None else os.environ
     return gates.slack(raw_body, headers, env.get("SLACK_SIGNING_SECRET", ""))
+
+
+def _media(event):
+    """slack hands a private url per file, and reading it needs the bot token, so the part says which."""
+    out = []
+    for item in event.get("files") or []:
+        if not isinstance(item, dict):
+            continue
+        mime = item.get("mimetype")
+        out.append(media.part(media.kind_for(mime, item.get("name")),
+                              url=item.get("url_private_download") or item.get("url_private"),
+                              mime=mime, name=item.get("name") or item.get("title"),
+                              size=item.get("size"), id=item.get("id"), auth="bot token"))
+    return media.parts(out)
 
 
 def normalize(payload):
@@ -34,9 +49,10 @@ def normalize(payload):
         return {"ok": False, "why": f"{said} is intake too, just not a message"}
     if event.get("bot_id"):
         return {"ok": False, "why": "a bot's own message: answering one is how a loop starts"}
-    text = event.get("text")
-    if not isinstance(text, str) or not text.strip():
-        return {"ok": False, "why": "a message with no text: an upload, a reaction or a join"}
+    text = event.get("text") if isinstance(event.get("text"), str) else ""
+    held = _media(event)
+    if not text.strip() and not held:
+        return {"ok": False, "why": "a message with no text and no file: a reaction or a join"}
     stamp = event.get("ts") or payload.get("event_time") or 0
     try:
         at = int(float(stamp))
@@ -50,6 +66,7 @@ def normalize(payload):
         "recipient": event.get("channel"),
         "subject": None,
         "body": text.strip(),
+        "media": held,
         "at": at,
         "thread": event.get("channel"),
         "reply_to": event.get("thread_ts"),

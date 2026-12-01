@@ -13,6 +13,7 @@ LANE = {
     "gate": ("DISCORD_BOT_TOKEN",),
     "route": None,
     "route_why": "the bot dials out to the gateway; discord has no url to post to, so the watch is the intake and the rest api is the reply",
+    "media": "unread: the gateway message carries attachments[], and this lane watches rather than shapes, so nothing here reads them",
     "state": "built",
     "evidence": "gateway events, answered only when addressed, and the suite drives both plans; nothing is connected",
 }

@@ -14,6 +14,7 @@ LANE = {
     "gate": ("SIGNAL_CLI_URL",),
     "route": None,
     "route_why": "signal-cli holds the socket as a linked device; the carrier posts nowhere, so the stream is read rather than received",
+    "media": "unread: the stream is signal-cli's own output and this lane has not read which field carries an attachment, so nothing here names a part",
     "state": "built",
     "evidence": "the linked device's own stream, planned and refused by name, and the suite drives both; nothing has been linked",
     "bootstrap": "heyphony get signal",

@@ -41,6 +41,7 @@ LANE = {
     "gate": ("ZOOM_SDK_KEY", "ZOOM_SDK_SECRET"),
     "route": None,
     "route_why": "the room is joined from a browser and heard over livekit; the carrier has no callback to offer",
+    "media": "unread: a meeting's chat arrives as speech and transcript, and the join plan is the only part wired",
     "state": "built",
     "evidence": "the zoom join token is minted and re-verified, and the suite drives both; no room has been joined",
 }

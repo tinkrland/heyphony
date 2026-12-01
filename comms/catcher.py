@@ -15,7 +15,7 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from comms import envelope, gates, intake, registry, replies
+from comms import envelope, gates, intake, media, registry, replies
 from comms.recognica import cards as cardbook
 
 ALIASES = {"mail": "email"}
@@ -63,6 +63,28 @@ def pick(payload, *keys):
     return walk(payload)
 
 
+def _attachments(payload):
+    """an email's attachments, by the three names the providers use for the same thing.
+
+    an attachment that names nothing readable is skipped rather than raising: a provider that sends a
+    content type and no url, id or name is telling us a file exists and nothing about where, and the
+    honest place for that is the lane's `media` note, not a 500 that loses the message's text as well.
+    """
+    out = []
+    for item in (payload or {}).get("attachments") or []:
+        if not isinstance(item, dict):
+            continue
+        mime = item.get("content_type") or item.get("mimetype")
+        name = item.get("filename") or item.get("name")
+        url = item.get("download_url") or item.get("url")
+        held = item.get("attachment_id") or item.get("id")
+        if not (url or held or name):
+            continue
+        out.append(media.part(media.kind_for(mime, name), url=url, mime=mime, name=name,
+                              size=item.get("size") or item.get("length"), id=held))
+    return media.parts(out)
+
+
 def normalize(channel, payload):
     """the legacy path: three lanes whose intake is shaped here rather than in the lane."""
     if channel == "email":
@@ -81,6 +103,7 @@ def normalize(channel, payload):
     entry = envelope.envelope(channel, id=pick(payload, "message_id", "id", "guid"),
                               sender=sender, recipient=pick(payload, "to", "chatId"),
                               subject=subject, body=body, at=pick(payload, "date", "timestamp", "at"),
+                              media=_attachments(payload) if channel == "email" else None,
                               raw=payload)
     if not entry["at"]:
         entry["at"] = int(time.time())

@@ -33,6 +33,8 @@ import os
 import time
 from pathlib import Path
 
+from comms import media
+
 ACTIONS = ("replied", "ignored", "delegated")
 LEDGER = "HEYPHONY_HANDLED"
 
@@ -135,7 +137,10 @@ def pending(rows, env=None, lane=None, now=None):
             age = max(0, now - int(float(at)))
         except (TypeError, ValueError):
             age = None  # a message with no clock is still pending; its age is unknown rather than zero
-        out.append({**row, "waiting_seconds": age})
+        # a photo with no caption has an empty body, and an empty line in the short list reads as nothing
+        # arrived. the gist is what the person actually sent, so the list never shows a blank row.
+        out.append({**row, "gist": row.get("body") or media.describe(row) or "a message with nothing to show",
+                    "waiting_seconds": age})
     out.sort(key=lambda r: (r.get("waiting_seconds") is None, -(r.get("waiting_seconds") or 0)))
     return out
 

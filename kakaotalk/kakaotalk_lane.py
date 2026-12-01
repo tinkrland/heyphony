@@ -36,6 +36,7 @@ LANE = {
     "intake": "a webhook dispatch acknowledged with 204 inside a second, then a callback reply",
     "relay": "POST /v1/bot/callback with a skill response and a callback token",
     "gate": ("KAKAO_BOT_TOKEN", "KAKAO_WEBHOOK_SECRET"),
+    "media": "unread: the bot api's dispatch carries an attachment object this lane has not read, so a photo is acknowledged and dropped",
     "state": "built",
     "evidence": "read from developers.kakao.com/docs/ko/bot/webhook and /rest-api on 2026-11-30: the dispatch "
                 "body, the registered custom header, the 204 inside one second, the callback endpoint and the "
@@ -96,7 +97,9 @@ def normalize(payload, now=None):
     d = payload.get("d") or {}
     content = d.get("content")
     if not isinstance(content, str) or not content.strip():
-        return {"ok": False, "acknowledge": True, "why": "a message with no text: a photo or a sticker, not a task"}
+        return {"ok": False, "acknowledge": True,
+                "why": "a message with no text: this lane has not read kakao's attachment shape, so a photo is "
+                       "acknowledged and dropped rather than stored as an empty message"}
     if d.get("isChannelChatroom"):
         return {"ok": False, "acknowledge": True,
                 "why": "a channel chatroom is a room, and a room is never whitelisted"}

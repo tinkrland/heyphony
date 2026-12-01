@@ -16,6 +16,8 @@ import hmac
 import json
 import os
 
+from comms import media
+
 PUSH = "https://api.line.me/v2/bot/message/push"
 REPLY = "https://api.line.me/v2/bot/message/reply"
 
@@ -25,6 +27,7 @@ LANE = {
     "intake": "x-line-signature hmac over the raw body -> one envelope per message event",
     "relay": "reply with the event's reply token, or push when that token is gone",
     "gate": ("LINE_CHANNEL_SECRET", "LINE_CHANNEL_ACCESS_TOKEN"),
+    "media": "wired",
     "state": "built",
     "evidence": "the hmac, the event shape and the two send paths are here, read from the carrier's own pages "
                 "on 2026-11-30, and the suite drives a good post, a tampered body and a group event; no real "
@@ -63,6 +66,16 @@ def allowed_users(env=None):
     return {u.strip() for u in (env.get("LINE_ALLOWED_USERS") or "").split(",") if u.strip()}
 
 
+def _media(message):
+    """line hands a content id, and the bytes come from api-data.line.me with the channel token."""
+    kind = {"image": "photo", "video": "video", "audio": "audio", "file": "file", "sticker": "sticker"}
+    said = kind.get(message.get("type"))
+    if not said:
+        return None
+    return media.parts([media.part(said, id=message.get("id"), name=message.get("fileName"),
+                                   size=message.get("fileSize"), auth="channel token")])
+
+
 def normalize(payload):
     """the first message event in the batch, because line batches and a lane that forgets is a lane that drops."""
     events = (payload or {}).get("events") or []
@@ -76,8 +89,7 @@ def normalize(payload):
         return {"ok": False, "why": "group-reply", "detail": "a group is a room, not somebody asking"}
     message = event.get("message") or {}
     text = message.get("text") or ""
-    if not text and message.get("type"):
-        text = f"[{message.get('type')}]"
+    held = _media(message)
     sender = source.get("userId") or ""
     return {"ok": True, "envelope": {
         "id": f"line:{event.get('webhookEventId') or message.get('id')}",
@@ -87,6 +99,7 @@ def normalize(payload):
         "recipient": (payload or {}).get("destination") or "bot",
         "subject": "",
         "body": text,
+        "media": held,
         "at": event.get("timestamp"),
         "thread": sender,
         "reply_to": event.get("replyToken") or "",
