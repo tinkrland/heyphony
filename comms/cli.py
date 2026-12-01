@@ -287,14 +287,19 @@ def cmd_limits(args):
     if args.reset:
         said = limits.reset(args.reset)
         _out(said)
-        return 0
+        return 0 if said.get("reset") else 2
     if args.lift:
         said = limits.lift(args.lift)
         _out(said)
-        return 0
+        return 0 if said.get("known", True) else 2
     rows = limits.report()
     if args.lane:
-        rows = {k: v for k, v in rows.items() if k == args.lane.strip().lower()}
+        wanted = args.lane.strip().lower()
+        if wanted not in rows:
+            # a typo used to print an empty table and exit zero, which reads like a lane nobody capped
+            _out({**limits.check(wanted), "lanes": sorted(rows)})
+            return 2
+        rows = {k: v for k, v in rows.items() if k == wanted}
     _out({"limits": rows, "no_ceiling": sorted(k for k, v in rows.items() if not v.get("burst") and not v.get("cap")),
           "spent_today": {k: v.get("used") for k, v in rows.items() if v.get("used")},
           "held": {k: v for k, v in rows.items() if v.get("cooldown_until")}})

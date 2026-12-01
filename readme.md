@@ -233,6 +233,12 @@ channel, slack about one a second per channel. whatsapp, line, viber, wechat and
 ceiling this tree has read, so they get no cap and say so, because inventing a number would refuse a send the
 carrier would have accepted.
 
+every lane has a row, including the four that dial out instead of listening, and the row says why it holds no
+number rather than leaving the reader to infer it. a name that is not a lane is refused and the real names are
+listed: a typo used to print an empty table and exit zero, which read exactly like a lane nobody had capped,
+and `deliver` used to hand a mistyped lane straight to the carrier. `limits --lane`, `--reset` and `--lift` now
+answer `2` for a name that is not a lane and `0` for a lane whose honest answer is "no ceiling".
+
 a request that never left gives its slot back: `deliver` refunds when the call fails to connect, so an outage
 does not eat the day's allowance, and a refund never goes below zero to hand out free quota. `bin/comms limits`
 prints every ceiling with what today has spent, `--lane` narrows it and `--reset <lane>` clears one. the limit

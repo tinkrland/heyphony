@@ -2494,6 +2494,55 @@ class TestAMouthHasACeiling(unittest.TestCase):
         self.assertFalse(rows["line"]["verified"])
         self.assertEqual(set(rows), set(self.limits.QUOTAS))
 
+    def test_every_lane_in_the_tree_has_a_row_even_when_the_row_has_no_number(self):
+        from comms import registry
+        self.assertEqual(set(self.limits.QUOTAS), set(registry.lanes()),
+                         "a lane without a row is a lane nobody capped and nobody explained")
+
+    def test_a_row_with_no_ceiling_says_why_and_claims_nothing(self):
+        for lane, row in self.limits.QUOTAS.items():
+            if row.get("short") is None and row.get("daily") is None:
+                self.assertFalse(row["verified"], lane)
+                self.assertGreater(len(row["source"]), 40, f"{lane} says nothing about why it has no number")
+
+    def test_a_typo_is_not_a_lane_with_no_ceiling(self):
+        said = self.limits.check("lnie", env=self.env)
+        self.assertFalse(said["ok"])
+        self.assertFalse(said["known"])
+        self.assertIn("no such lane", said["why"])
+        self.assertIn("kakaotalk", said["lanes"])
+        self.assertFalse(self.limits.take("lnie", env=self.env)["taken"])
+        self.assertFalse(self.limits.refund("lnie", env=self.env)["refunded"])
+
+    def test_reset_and_lift_refuse_a_typo_and_write_nothing(self):
+        self.assertFalse(self.limits.reset("lnie", env=self.env)["reset"])
+        self.assertFalse(self.limits.lift("lnie", env=self.env)["lifted"])
+        self.assertEqual(list(pathlib.Path(self.dir).glob("*.json")), [])
+
+    def test_deliver_will_not_send_for_a_name_that_is_not_a_lane(self):
+        def opener(*_a, **_k):
+            raise AssertionError("a lane that is not a lane reached the carrier")
+        said = self.mouth.deliver({"sendable": True, "lane": "lnie", "transport": "http",
+                                   "url": "https://example.invalid/x", "body": {}},
+                                  env=self.env, opener=opener)
+        self.assertFalse(said["sent"])
+        self.assertIn("no such lane", said["why"])
+
+    def test_the_cli_exits_two_for_a_typo_and_zero_for_an_uncapped_lane(self):
+        import contextlib
+        import io
+        from comms import cli
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            typo = cli.main(["limits", "--lane", "lnie"])
+        self.assertEqual(typo, 2)
+        self.assertIn("no such lane", buffer.getvalue())
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            known = cli.main(["limits", "--lane", "imessage"])
+        self.assertEqual(known, 0)
+        self.assertIn('"known": true', buffer.getvalue())
+
     def test_the_count_is_shared_across_processes(self):
         code = ("import sys;sys.path.insert(0,'.');from comms import limits;"
                 "print(limits.take('kakaotalk', env={'HEYPHONY_LIMITS': %r}, now=1000)['ok'])" % self.dir)

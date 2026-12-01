@@ -11,7 +11,9 @@ wait is rather than letting the carrier answer for us.
 
 the numbers below are the carriers' own published figures, and each row says whether this tree read them
 or inherited them. a lane with no published per-message ceiling gets no cap and says so: inventing a
-number would refuse a send the carrier would have accepted, which is its own kind of wrong.
+number would refuse a send the carrier would have accepted, which is its own kind of wrong. every lane in
+the tree has a row, including the four that dial out instead of listening, and a name that is not a lane is
+refused rather than read as uncapped, because a typo and a lane with no ceiling used to look identical.
 
 and the published numbers are only half of it. a carrier can answer 429 for a reason this file never read:
 a per-chat limit, an account in review, a window this tree got wrong. so the carrier's own answer is kept
@@ -56,6 +58,19 @@ QUOTAS = {
                "source": "a wecom robot's ceiling is the group's own; nothing read here says a number"},
     "email": {"short": None, "daily": None, "verified": False,
               "source": "smtp has no per-message rate: the provider behind SMTP_URL does, and it is not ours to guess"},
+    # the four that dial out rather than listen carry a row too, because a lane with no row is a lane nobody
+    # capped and nobody explained, and the two are not the same thing.
+    "imessage": {"short": None, "daily": None, "verified": False,
+                 "source": "photon spectrum's send ceiling is not written down in this tree, and that lane's mouth "
+                           "refuses to invent a url, so there is no number here to hold"},
+    "signal": {"short": None, "daily": None, "verified": False,
+               "source": "the mouth is the same signal-cli on the same device, and signal's own limits apply "
+                         "upstream: nothing read here gives a number"},
+    "meetings": {"short": None, "daily": None, "verified": False,
+                 "source": "a meeting has no message to post: the room is the ceiling, and a speaker is a person"},
+    "streaming": {"short": None, "daily": None, "verified": False,
+                  "source": "chat goes through the platform's api, whose ceiling this tree has not read, and the "
+                            "lane publishes rather than replies"},
 }
 
 
@@ -66,6 +81,14 @@ def folder(env=None):
 
 def _row(lane):
     return QUOTAS.get(str(lane or "").strip().lower())
+
+
+def _unknown(lane):
+    """a typo is not a lane with no ceiling. the two used to read the same, which is how a mistyped --lane
+    looked throttled and a new lane looked harmless."""
+    return {"ok": False, "known": False, "lane": lane,
+            "why": f"no such lane: {lane or 'nothing'} is not a folder here, so there is no ceiling to read",
+            "lanes": sorted(QUOTAS)}
 
 
 def _path(lane, env=None):
@@ -144,13 +167,13 @@ def check(lane, env=None, now=None):
     lane = str(lane or "").strip().lower()
     row = _row(lane)
     if row is None:
-        return {"ok": True, "lane": lane, "why": "no ceiling read for this lane, so nothing is refused"}
+        return _unknown(lane)
     with _held(lane, env) as path:
         state = _load(path)
         state, verdict = _judge(row, state, now)
         if state != _load(path):
             _save(path, state)
-    return {"lane": lane, **verdict, "source": row["source"], "verified": row["verified"],
+    return {"lane": lane, "known": True, **verdict, "source": row["source"], "verified": row["verified"],
             "cooldown_until": state.get("until")}
 
 
@@ -159,7 +182,7 @@ def take(lane, env=None, now=None):
     lane = str(lane or "").strip().lower()
     row = _row(lane)
     if row is None:
-        return {"ok": True, "lane": lane, "taken": False, "why": "no ceiling read for this lane"}
+        return {**_unknown(lane), "taken": False}
     with _held(lane, env) as path:
         state = _load(path)
         state, verdict = _judge(row, state, now)
@@ -168,20 +191,21 @@ def take(lane, env=None, now=None):
             state["in_second"] += 1
             verdict = {**verdict, "used": state["sent_today"], "in_second": state["in_second"]}
         _save(path, state)
-    return {"lane": lane, **verdict, "taken": verdict["ok"], "source": row["source"], "verified": row["verified"]}
+    return {"lane": lane, "known": True, **verdict, "taken": verdict["ok"], "source": row["source"],
+            "verified": row["verified"]}
 
 
 def refund(lane, env=None):
     """a request that never left gives its slot back, so an outage does not eat the day's allowance."""
     lane = str(lane or "").strip().lower()
     if _row(lane) is None:
-        return {"lane": lane, "refunded": False, "why": "no ceiling read for this lane"}
+        return {**_unknown(lane), "refunded": False}
     with _held(lane, env) as path:
         state = _load(path)
         state["sent_today"] = max(0, state["sent_today"] - 1)
         state["in_second"] = max(0, state["in_second"] - 1)
         _save(path, state)
-    return {"lane": lane, "refunded": True, "used": state["sent_today"]}
+    return {"lane": lane, "known": True, "refunded": True, "used": state["sent_today"]}
 
 
 def asked_back(headers, now=None):
@@ -240,6 +264,8 @@ def cooldown(lane, seconds, why="", asked=True, env=None, now=None):
 def lift(lane, env=None):
     """drop a cooldown and keep the counters: for an operator who fixed the thing the carrier objected to."""
     lane = str(lane or "").strip().lower()
+    if _row(lane) is None:
+        return {**_unknown(lane), "lifted": False}
     with _held(lane, env) as path:
         state = _load(path)
         was = state.get("until")
@@ -261,6 +287,8 @@ def report(env=None, now=None):
 def reset(lane, env=None):
     """clear one lane's counters: for a test, or an operator who knows why they want to start over."""
     lane = str(lane or "").strip().lower()
+    if _row(lane) is None:
+        return {**_unknown(lane), "reset": False}
     with _held(lane, env) as path:
         _save(path, {"day": None, "sent_today": 0, "second": None, "in_second": 0,
                      "until": None, "why": "", "asked": False})
