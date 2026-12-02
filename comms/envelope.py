@@ -33,12 +33,17 @@ RULES = [
 
 
 def envelope(channel, **fields):
-    """the one shape. unknown fields stay in raw rather than being dropped."""
+    """the one shape. unknown fields stay in raw rather than being dropped.
+
+    an id the caller names is the id, because a carrier's own id is the only one that survives a retry: the
+    generated fallback is `channel:at:sender`, which collides for two messages from one person in one second.
+    """
     known = {k: fields.pop(k, None) for k in KEYS[1:] if k in fields}
+    named = fields.pop("id", None)
     known.setdefault("direction", "inbound")
     known.setdefault("raw", fields or None)
     known["channel"] = channel
-    known["id"] = known.get("id") or f"{channel}:{known.get('at')}:{str(known.get('sender'))[:32]}"
+    known["id"] = named or f"{channel}:{known.get('at')}:{str(known.get('sender'))[:32]}"
     return {"id": known.pop("id"), **{k: known.get(k) for k in KEYS if k != "id"}}
 
 

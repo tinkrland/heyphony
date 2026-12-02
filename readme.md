@@ -162,9 +162,18 @@ separate act.
 album share a timestamp and have no caption, so without them the second is dropped as a retry of the first.
 
 a lane that has not read its carrier's media shape says so in its `LANE` dict, and the suite fails a lane with
-no `media` key at all. seven lanes are wired today (telegram, slack, line, viber, wechat, email and whatsapp);
-signal, imessage, discord, meetings, streaming and kakaotalk name what they have not read rather than storing
+no `media` key at all. eight lanes are wired today (telegram, slack, line, viber, wechat, email, whatsapp and
+discord); signal, imessage, meetings, streaming and kakaotalk name what they have not read rather than storing
 an empty body and calling it a message.
+
+discord is the one that needed a shaper before it needed media: the lane had a watch plan and a reply plan and
+nothing between them, so a dispatch never became a message at all. `normalize` reads a `message_create` into the
+envelope, which also settles what "read only until addressed" means in code: a guild channel is a room, so a
+message there counts only when `mentions` carries the bot's own id, while a dm has no room around it and needs no
+mention. the bot's id comes from the ready payload or `DISCORD_BOT_USER_ID`, and without it a guild message is
+refused rather than guessed at, because a name-drop is not a mention. an attachment is a signed cdn url that
+opens while its signature holds, with the content type and size beside it, and a sticker carries no url in the
+payload, so the part keeps its id and names the cdn path its format type would serve.
 
 whatsapp is the one worth a sentence, because waha's own docs describe two honest states: it hands a url when it
 downloaded the file, and a mimetype with a null url when `MEDIA_DOWNLOAD` is off. the second is not a failure to

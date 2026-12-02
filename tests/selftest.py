@@ -2870,6 +2870,107 @@ class TestAPhotoIsStillAMessage(unittest.TestCase):
         self.assertIn("what never goes in a part is the bytes", page)
 
 
+class TestDiscordShapesWhatItOnlyWatches(unittest.TestCase):
+    """discord had a watch plan and a reply plan and nothing in between: a dispatch never became a message."""
+
+    def setUp(self):
+        from comms import media, registry
+        self.media = media
+        self.discord = registry._load("discord")
+        self.dispatch = {"op": 0, "t": "MESSAGE_CREATE", "s": 7, "d": {
+            "id": "1034860762233204736", "channel_id": "C1", "guild_id": "G1", "type": 0,
+            "author": {"id": "u1", "username": "sam", "global_name": "Sam"},
+            "content": "look at this", "timestamp": "2026-12-03T00:00:00.123000+00:00",
+            "mentions": [{"id": "bot1", "username": "heyphony", "bot": True}],
+            "attachments": [{"id": "a1", "filename": "shot.png", "content_type": "image/png", "size": 1200,
+                             "url": "https://cdn.discordapp.com/attachments/1/2/shot.png?ex=1&is=2&hm=3"}],
+            "sticker_items": [{"id": "s1", "name": "wave", "format_type": 2}]}}
+
+    def test_a_mention_in_a_guild_becomes_an_envelope_with_its_media(self):
+        said = self.discord.normalize(self.dispatch, self_id="bot1")
+        self.assertTrue(said["ok"], said)
+        entry = said["envelope"]
+        self.assertEqual((entry["channel"], entry["body"], entry["sender"]), ("discord", "look at this", "Sam"))
+        self.assertEqual(entry["id"], "discord:1034860762233204736")
+        self.assertEqual(entry["thread"], "C1")
+        self.assertEqual(entry["at"], 1796256000)
+        photo, sticker = entry["media"]
+        self.assertEqual((photo["kind"], photo["mime"], photo["bytes"], photo["name"]),
+                         ("photo", "image/png", 1200, "shot.png"))
+        self.assertIn("cdn.discordapp.com", photo["url"])
+        self.assertEqual((sticker["kind"], sticker["id"]), ("sticker", "s1"))
+        self.assertIn("/stickers/<id>.apng", sticker["auth"])
+
+    def test_a_photo_with_no_caption_is_still_a_message(self):
+        self.dispatch["d"]["content"] = ""
+        said = self.discord.normalize(self.dispatch, self_id="bot1")
+        self.assertTrue(said["ok"])
+        self.assertEqual(said["envelope"]["body"], "")
+        self.assertEqual(self.media.describe(said["envelope"]), "1 photo, 1 sticker")
+
+    def test_a_guild_message_that_does_not_name_the_bot_is_a_room(self):
+        self.dispatch["d"]["mentions"] = [{"id": "someone", "username": "other"}]
+        said = self.discord.normalize(self.dispatch, self_id="bot1")
+        self.assertFalse(said["ok"])
+        self.assertEqual(said["why"], "not addressed")
+        self.assertIn("room", said["detail"])
+
+    def test_without_the_bots_own_id_a_guild_message_is_refused_rather_than_guessed(self):
+        said = self.discord.normalize(self.dispatch, env={})
+        self.assertFalse(said["ok"])
+        self.assertIn("DISCORD_BOT_USER_ID", said["detail"])
+        self.assertTrue(self.discord.normalize(self.dispatch, env={"DISCORD_BOT_USER_ID": "bot1"})["ok"])
+
+    def test_a_dm_has_no_room_around_it_and_needs_no_mention(self):
+        self.dispatch["d"].pop("guild_id")
+        self.dispatch["d"]["mentions"] = []
+        self.assertTrue(self.discord.normalize(self.dispatch, env={})["ok"])
+
+    def test_a_bot_never_answers_another_bot_or_a_webhook(self):
+        self.dispatch["d"]["author"]["bot"] = True
+        self.assertIn("loop", self.discord.normalize(self.dispatch, self_id="bot1")["why"])
+        self.dispatch["d"]["author"]["bot"] = False
+        self.dispatch["d"]["webhook_id"] = "w1"
+        self.assertIn("loop", self.discord.normalize(self.dispatch, self_id="bot1")["why"])
+
+    def test_only_message_create_is_shaped_and_the_rest_names_itself(self):
+        for event in ("PRESENCE_UPDATE", "TYPING_START", "MESSAGE_REACTION_ADD"):
+            said = self.discord.normalize({"op": 0, "t": event, "d": {}}, self_id="bot1")
+            self.assertFalse(said["ok"])
+            self.assertIn(event, said["why"])
+
+    def test_a_join_event_is_not_somebody_asking(self):
+        self.dispatch["d"]["type"] = 7
+        self.assertIn("event", self.discord.normalize(self.dispatch, self_id="bot1")["why"])
+
+    def test_a_message_with_no_clock_is_refused_rather_than_stamped_now(self):
+        self.dispatch["d"].pop("timestamp")
+        self.assertIn("no event time", self.discord.normalize(self.dispatch, self_id="bot1")["why"])
+        self.dispatch["d"]["timestamp"] = "2026-12-03T00:00:00Z"
+        self.assertEqual(self.discord.normalize(self.dispatch, self_id="bot1")["envelope"]["at"], 1796256000)
+
+    def test_two_caption_less_attachments_are_not_one_retry(self):
+        self.dispatch["d"]["content"] = ""
+        self.dispatch["d"]["attachments"].append(
+            {"id": "a2", "filename": "other.jpg", "content_type": "image/jpeg", "size": 900,
+             "url": "https://cdn.discordapp.com/attachments/1/2/other.jpg?ex=1"})
+        entry = self.discord.normalize(self.dispatch, self_id="bot1")["envelope"]
+        self.assertEqual(len(entry["media"]), 3)
+        one = dict(entry, media=entry["media"][:1])
+        two = dict(entry, media=entry["media"][1:2])
+        self.assertNotEqual(self.media.dedupe(one), self.media.dedupe(two))
+
+    def test_a_reply_keeps_the_message_it_answers(self):
+        self.dispatch["d"]["message_reference"] = {"message_id": "1034860762233200000", "channel_id": "C1"}
+        self.assertEqual(self.discord.normalize(self.dispatch, self_id="bot1")["envelope"]["reply_to"],
+                         "1034860762233200000")
+
+    def test_the_lane_says_media_is_wired_and_the_page_counts_eight(self):
+        self.assertTrue(self.discord.LANE["media"].startswith("wired:"))
+        page = (ROOT / "readme.md").read_text()
+        self.assertIn("eight lanes are wired today", page)
+
+
 class TestWhatsAppHandsAPhotoWithOrWithoutAUrl(unittest.TestCase):
     """waha's docs name two states: a url when it downloaded the file, and a mimetype with no url when it did not."""
 
@@ -2916,10 +3017,18 @@ class TestWhatsAppHandsAPhotoWithOrWithoutAUrl(unittest.TestCase):
         self.assertTrue(said.startswith("wired:"), said)
         self.assertIn("comms/catcher.py", said)
 
-    def test_the_page_counts_seven_and_no_longer_calls_whatsapp_unread(self):
+    def test_the_page_counts_eight_and_no_longer_calls_whatsapp_unread(self):
         page = (ROOT / "readme.md").read_text()
-        self.assertIn("seven lanes are wired today", page)
-        self.assertIn("email and whatsapp", page)
+        self.assertIn("eight lanes are wired today", page)
+        self.assertIn("email, whatsapp and", page)
+
+    def test_a_carrier_id_is_the_id_and_a_missing_one_is_generated(self):
+        from comms import envelope
+        named = envelope.envelope("whatsapp", id="true_1@c.us_X", sender="111", body="hi", at=1767000000)
+        self.assertEqual(named["id"], "true_1@c.us_X")
+        self.assertNotIn("id", named["raw"] or {}, "a named id is the id, not a field left lying in raw")
+        made = envelope.envelope("whatsapp", sender="111", body="hi", at=1767000000)
+        self.assertEqual(made["id"], "whatsapp:1767000000:111")
 
 
 if __name__ == "__main__":
