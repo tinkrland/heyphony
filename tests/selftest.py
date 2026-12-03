@@ -1658,9 +1658,109 @@ class TestOneMouthThirteenCarriers(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(said["body"]["chat_id"], "77")
 
+    def test_an_image_is_a_reply_with_no_text_beside_it(self):
+        """the lane builds a simpleImage bubble, so an image with no caption is one bubble and not an empty text."""
+        said = self.mouth.plan("kakaotalk", text="", token="cb_x", image="https://cdn.example.com/x.png",
+                               env={"KAKAO_BOT_TOKEN": "t"})
+        self.assertTrue(said["sendable"], said.get("why"))
+        outputs = said["body"]["skillResponse"]["template"]["outputs"]
+        self.assertEqual(len(outputs), 1)
+        self.assertIn("simpleImage", outputs[0])
+        self.assertNotIn("simpleText", outputs[0])
+
+    def test_a_lane_that_takes_no_image_refuses_rather_than_dropping_it(self):
+        """silently sending the text is the failure this refuses: the caller would think the picture went too."""
+        env = {"TELEGRAM_BOT_TOKEN": "t"}
+        said = self.mouth.plan("telegram", to="1", text="hi", image="https://cdn.example.com/x.png", env=env)
+        self.assertFalse(said["sendable"])
+        self.assertIn("reads as sent", said["why"])
+        self.assertTrue(self.mouth.plan("telegram", to="1", text="hi", env=env)["sendable"],
+                        "the same call without an image still goes")
+
+    def test_what_the_lane_said_about_its_own_plan_survives_the_mouth(self):
+        """a folded text and a fetched image are the lane's findings, and normalising the plan must not lose them."""
+        long_text = "a" * 600
+        said = self.mouth.plan("kakaotalk", text=long_text, token="cb", image="https://cdn.example.com/x.png",
+                               alt="b" * 60, env={"KAKAO_BOT_TOKEN": "t"})
+        self.assertTrue(said["sendable"], said.get("why"))
+        notes = said["plan_notes"]
+        self.assertTrue(notes["scraped"])
+        self.assertEqual(notes["folded"]["shown"], 500)
+        self.assertEqual(notes["alt_text_cut"], {"from": 60, "to": 50})
+        self.assertIn("fetches the image itself", notes["note"])
+
+    def test_a_stored_message_can_be_answered_with_a_picture(self):
+        """the reply half reads the lane and the token from the stored envelope, and the image has to ride along."""
+        entry = {"channel": "kakaotalk", "sender": "buk_x", "reply_to": "cb_x"}
+        said = self.mouth.reply_to(entry, text="", image="https://cdn.example.com/x.png",
+                                   env={"KAKAO_BOT_TOKEN": "t"})
+        self.assertTrue(said["sendable"], said.get("why"))
+        self.assertIn("simpleImage", said["body"]["skillResponse"]["template"]["outputs"][0])
+        self.assertEqual(said["headers"]["X-Bot-Callback-Token"], "cb_x")
+
+    def test_an_empty_reply_with_no_image_is_still_refused(self):
+        self.assertFalse(self.mouth.plan("kakaotalk", text="  ", env={"KAKAO_BOT_TOKEN": "t"})["sendable"])
+
+    def test_the_commands_take_an_image_and_no_text(self):
+        import unittest.mock as mock
+        import comms.cli as cli
+        buffer = io.StringIO()
+        with mock.patch.dict(os.environ, {"KAKAO_BOT_TOKEN": "t"}, clear=False):
+            with contextlib.redirect_stdout(buffer):
+                code = cli.main(["say", "--lane", "kakaotalk", "--token", "cb",
+                                 "--image", "https://cdn.example.com/x.png", "--alt", "a cat"])
+        said = json.loads(buffer.getvalue())
+        self.assertEqual(code, 0, said)
+        self.assertIn("simpleImage", said["body"]["skillResponse"]["template"]["outputs"][0])
+
+    def test_the_command_refuses_an_image_a_lane_cannot_carry(self):
+        import unittest.mock as mock
+        import comms.cli as cli
+        buffer = io.StringIO()
+        with mock.patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": "t"}, clear=False):
+            with contextlib.redirect_stdout(buffer):
+                code = cli.main(["say", "--lane", "telegram", "--to", "1", "--text", "hi",
+                                 "--image", "https://cdn.example.com/x.png"])
+        said = json.loads(buffer.getvalue())
+        self.assertEqual(code, 1)
+        self.assertIn("picture", said["why"])
+
+    def test_the_inventory_says_which_lanes_take_an_image_and_the_plan_agrees(self):
+        """the flag is read from the plan's signature, so this compares it with what plan actually does."""
+        inv = self.mouth.mouths()
+        for name, row in inv.items():
+            self.assertIn("image", row, name)
+            if not row["mouth"]:
+                self.assertFalse(row["image"], f"{name} has no mouth and cannot take an image")
+                continue
+            said = self.mouth.plan(name, to="1", text="hi", token="cb", image="https://cdn.example.com/x.png",
+                                   env={})
+            refused_for_the_image = "has no image in its" in str(said.get("why") or "")
+            self.assertEqual(row["image"], not refused_for_the_image,
+                             f"{name} is listed image={row['image']} and plan says {said.get('why')!r}")
+        self.assertTrue(inv["kakaotalk"]["image"], "kakaotalk builds a simpleImage bubble")
+        self.assertFalse(inv["telegram"]["image"], "telegram has a sendPhoto shape this mouth has not built")
+
+    def test_the_mouths_command_names_the_lanes_that_take_an_image(self):
+        import unittest.mock as mock
+        import comms.cli as cli
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = cli.main(["mouths"])
+        said = json.loads(buffer.getvalue())
+        self.assertEqual(code, 0)
+        self.assertEqual(said["with_an_image"], ["kakaotalk"])
+
     def test_the_page_names_the_mouth(self):
         page = (ROOT / "readme.md").read_text()
         self.assertIn("### one mouth", page)
+
+    def test_the_page_names_the_image_half_and_the_lane_that_takes_one(self):
+        page = " ".join((ROOT / "readme.md").read_text().split())
+        self.assertIn("--image", page)
+        self.assertIn("plan signature", page)
+        self.assertIn("kakaotalk --image", page)
+        self.assertIn("reads as sent", page)
         self.assertIn("bin/comms say", page)
         self.assertIn("bin/comms reply", page)
 
@@ -2856,7 +2956,8 @@ class TestAPhotoIsStillAMessage(unittest.TestCase):
         for name, spec in self.registry.lanes().items():
             said = spec.get("media")
             self.assertTrue(said, f"{name} has no media key: a lane that stays quiet stores an empty body")
-            self.assertTrue(said == "wired" or said.startswith(("wired:", "unread:")),
+            # three honest states: read and shaped, not read yet, and the carrier has nothing to read
+            self.assertTrue(said == "wired" or said.startswith(("wired:", "unread:", "none inbound:")),
                             f"{name} says {said!r}")
 
     def test_the_envelope_always_has_the_key_even_when_there_is_no_media(self):
@@ -2965,11 +3066,97 @@ class TestDiscordShapesWhatItOnlyWatches(unittest.TestCase):
         self.assertEqual(self.discord.normalize(self.dispatch, self_id="bot1")["envelope"]["reply_to"],
                          "1034860762233200000")
 
-    def test_the_lane_says_media_is_wired_and_the_page_counts_eight(self):
+    def test_the_lane_says_media_is_wired(self):
         self.assertTrue(self.discord.LANE["media"].startswith("wired:"))
         page = (ROOT / "readme.md").read_text()
-        self.assertIn("eight lanes are wired today", page)
+        self.assertIn("discord", page.split("lanes are wired today")[1].split(";")[0])
 
+
+class TestKakaoTalkSendsAPhotoAndCannotReceiveOne(unittest.TestCase):
+    """the dispatch carries content and no attachment, and the callback takes eight bubbles including simpleImage."""
+
+    ENV = {"KAKAO_BOT_TOKEN": "t"}
+
+    def setUp(self):
+        from comms import registry
+        self.kakao = registry._load("kakaotalk")
+
+    def _outputs(self, plan):
+        return [next(iter(o)) for o in plan["body"]["skillResponse"]["template"]["outputs"]]
+
+    def test_a_photo_goes_out_as_a_simple_image_bubble(self):
+        plan = self.kakao.reply_plan("here it is", "cb", env=self.ENV,
+                                     image_url="https://cdn.example.com/a.png", alt_text="a broken invoice")
+        self.assertTrue(plan["sendable"], plan)
+        self.assertEqual(self._outputs(plan), ["simpleText", "simpleImage"])
+        bubble = plan["body"]["skillResponse"]["template"]["outputs"][1]["simpleImage"]
+        self.assertEqual(bubble, {"imageUrl": "https://cdn.example.com/a.png", "altText": "a broken invoice"})
+
+    def test_an_image_with_no_caption_is_one_bubble_and_not_an_empty_text(self):
+        plan = self.kakao.reply_plan("", "cb", env=self.ENV, image_url="https://cdn.example.com/a.png")
+        self.assertEqual(self._outputs(plan), ["simpleImage"])
+        self.assertTrue(plan["scraped"])
+        self.assertIn("fetches the image itself", plan["note"])
+
+    def test_a_url_kakao_cannot_fetch_is_refused_before_it_is_sent(self):
+        for url, why in (("http://localhost:8000/a.png", "localhost"),
+                         ("http://127.0.0.1/a.png", "127."),
+                         ("http://192.168.1.9/a.png", "192.168"),
+                         ("http://10.1.2.3/a.png", "10."),
+                         ("http://172.20.0.4/a.png", "private network"),
+                         ("data:image/png;base64,AAAA", "http or https"),
+                         ("file:///tmp/a.png", "http or https"),
+                         ("https://intranet/a.png", "public host name")):
+            plan = self.kakao.reply_plan("hi", "cb", env=self.ENV, image_url=url)
+            self.assertFalse(plan["sendable"], url)
+            self.assertIn(why, plan["why"], url)
+
+    def test_an_alt_text_over_fifty_is_cut_and_the_cut_is_reported(self):
+        plan = self.kakao.reply_plan("hi", "cb", env=self.ENV, image_url="https://cdn.example.com/a.png",
+                                     alt_text="z" * 61)
+        self.assertEqual(plan["alt_text_cut"], {"from": 61, "to": 50})
+        bubble = plan["body"]["skillResponse"]["template"]["outputs"][1]["simpleImage"]
+        self.assertEqual(len(bubble["altText"]), 50)
+
+    def test_a_text_over_a_thousand_is_a_second_bubble_and_not_one_truncated_one(self):
+        self.assertFalse(self.kakao.reply_plan("x" * 1001, "cb", env=self.ENV)["sendable"])
+        folded = self.kakao.reply_plan("x" * 700, "cb", env=self.ENV)
+        self.assertTrue(folded["sendable"])
+        self.assertEqual(folded["folded"]["shown"], 500)
+        self.assertIn("see-all", folded["folded"]["means"])
+
+    def test_nothing_at_all_is_refused_rather_than_sent_as_an_empty_bubble(self):
+        self.assertIn("nothing to send", self.kakao.reply_plan("", "cb", env=self.ENV)["why"])
+        self.assertIn("nothing to send", self.kakao.reply_plan("   ", "cb", env=self.ENV)["why"])
+
+    def test_the_lane_no_longer_claims_an_attachment_it_has_not_read(self):
+        media = self.kakao.LANE["media"]
+        self.assertTrue(media.startswith("none inbound:"), media)
+        self.assertNotIn("attachment object this lane has not read", media)
+        self.assertIn("simpleImage", media)
+
+    def test_the_bubble_list_is_the_documented_one(self):
+        self.assertEqual(self.kakao.BUBBLES,
+                         ("simpleText", "simpleImage", "textCard", "basicCard", "commerceCard", "listCard",
+                          "itemCard", "carousel"))
+        self.assertEqual((self.kakao.TEXT_MAX, self.kakao.TEXT_SHOWN, self.kakao.ALT_MAX, self.kakao.OUTPUTS_MAX),
+                         (1000, 500, 50, 3))
+
+    def test_the_page_counts_wired_lanes_from_the_registry_rather_than_a_typed_number(self):
+        from comms import registry
+        spelled = {8: "eight", 9: "nine", 10: "ten", 11: "eleven", 12: "twelve", 13: "thirteen"}
+        lanes = registry.lanes()
+        wired = [n for n, spec in lanes.items() if not str(spec.get("media") or "").startswith("unread")]
+        page = " ".join((ROOT / "readme.md").read_text().split())
+        said = f"{spelled[len(wired)]} lanes are wired today"
+        self.assertIn(said, page, f"{len(wired)} lanes are wired ({sorted(wired)}), and the page disagrees")
+        sentence = page[page.index(said):page.index("rather than storing")]
+        named, rest = sentence.split(");", 1)
+        for name in wired:
+            self.assertIn(name, named, f"{name} is wired and the page leaves it out of the count")
+        for name in lanes:
+            if name not in wired:
+                self.assertIn(name, rest, f"{name} is unwired and the page does not say so")
 
 class TestWhatsAppHandsAPhotoWithOrWithoutAUrl(unittest.TestCase):
     """waha's docs name two states: a url when it downloaded the file, and a mimetype with no url when it did not."""
@@ -3017,10 +3204,10 @@ class TestWhatsAppHandsAPhotoWithOrWithoutAUrl(unittest.TestCase):
         self.assertTrue(said.startswith("wired:"), said)
         self.assertIn("comms/catcher.py", said)
 
-    def test_the_page_counts_eight_and_no_longer_calls_whatsapp_unread(self):
+    def test_the_page_no_longer_calls_whatsapp_unread(self):
         page = (ROOT / "readme.md").read_text()
-        self.assertIn("eight lanes are wired today", page)
-        self.assertIn("email, whatsapp and", page)
+        self.assertIn("email, whatsapp", page)
+        self.assertNotIn("email and whatsapp", page)
 
     def test_a_carrier_id_is_the_id_and_a_missing_one_is_generated(self):
         from comms import envelope

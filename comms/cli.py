@@ -190,13 +190,15 @@ def cmd_mouths(args):
     from comms import mouth
     rows = mouth.mouths()
     _out({"mouths": rows, "with_a_mouth": sorted(n for n, r in rows.items() if r["mouth"]),
+          "with_an_image": sorted(n for n, r in rows.items() if r.get("image")),
           "without": sorted(n for n, r in rows.items() if not r["mouth"])})
 
 
 def cmd_say(args):
     """the request this lane would make. `--live` is the only thing that posts anything."""
     from comms import mouth
-    said = mouth.plan(args.lane, to=args.to, text=args.text, token=args.token, subject=args.subject or "")
+    said = mouth.plan(args.lane, to=args.to, text=args.text, token=args.token, subject=args.subject or "",
+                      image=args.image, alt=args.alt)
     if args.live and said.get("sendable"):
         said = {**said, "delivery": mouth.deliver(said)}
     _out(said)
@@ -215,7 +217,7 @@ def cmd_reply(args):
     if entry is None:
         _out({"sendable": False, "why": f"no stored message with id {args.id}"})
         return 1
-    said = mouth.reply_to(entry, text=args.text, token=args.token or "")
+    said = mouth.reply_to(entry, text=args.text, token=args.token or "", image=args.image, alt=args.alt)
     if args.live and said.get("sendable"):
         said = {**said, "delivery": mouth.deliver(said)}
         # a reply that left is the one decision that marks itself, so the short list stays short without
@@ -371,14 +373,18 @@ def build_parser():
     sy = sub.add_parser("say", help="the request a lane would make for one message, and nothing sent unless --live")
     sy.add_argument("--lane", required=True)
     sy.add_argument("--to", default=None)
-    sy.add_argument("--text", required=True)
+    sy.add_argument("--text", default="")
+    sy.add_argument("--image", default=None, help="a url the carrier fetches itself, for the lanes that take one")
+    sy.add_argument("--alt", default=None, help="what the image says, where the carrier caps it")
     sy.add_argument("--token", default=None, help="the reply or callback token, where the carrier needs one")
     sy.add_argument("--subject", default=None)
     sy.add_argument("--live", action="store_true")
     sy.set_defaults(func=cmd_say)
     ry = sub.add_parser("reply", help="reply to a stored message, on the lane and target it already names")
     ry.add_argument("--id", required=True)
-    ry.add_argument("--text", required=True)
+    ry.add_argument("--text", default="")
+    ry.add_argument("--image", default=None, help="a url the carrier fetches itself, for the lanes that take one")
+    ry.add_argument("--alt", default=None, help="what the image says, where the carrier caps it")
     ry.add_argument("--token", default=None)
     ry.add_argument("--live", action="store_true")
     ry.set_defaults(func=cmd_reply)

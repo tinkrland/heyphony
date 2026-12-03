@@ -26,6 +26,13 @@ import time
 from comms import envelope
 
 CALLBACK = "https://kapi.kakao.com/v1/bot/callback"
+
+# the eight bubble components the callback accepts, in the order the docs list them, and the two ceilings that
+# bite: a simpleText holds 1,000 characters (past 500 kakao folds the rest behind a see-all button) and an
+# altText holds 50. a template carries at most three outputs.
+BUBBLES = ("simpleText", "simpleImage", "textCard", "basicCard", "commerceCard", "listCard", "itemCard", "carousel")
+TEXT_MAX, TEXT_SHOWN, ALT_MAX, OUTPUTS_MAX = 1000, 500, 50, 3
+PRIVATE_HOSTS = ("localhost", "127.", "0.0.0.0", "10.", "192.168.", "169.254.", "::1", ".local", ".internal")
 DISPATCH = 0
 CALLBACK_TTL = 300
 HEADER = "X-Kakao-Webhook-Secret"
@@ -36,11 +43,14 @@ LANE = {
     "intake": "a webhook dispatch acknowledged with 204 inside a second, then a callback reply",
     "relay": "POST /v1/bot/callback with a skill response and a callback token",
     "gate": ("KAKAO_BOT_TOKEN", "KAKAO_WEBHOOK_SECRET"),
-    "media": "unread: the bot api's dispatch carries an attachment object this lane has not read, so a photo is acknowledged and dropped",
+    "media": "none inbound: the dispatch carries content and a callback token and no attachment at all, so a photo "
+             "cannot arrive and nothing is dropped; outbound a simpleImage bubble takes an imageUrl kakao scrapes, "
+             "and this lane builds one",
     "state": "built",
-    "evidence": "read from developers.kakao.com/docs/ko/bot/webhook and /rest-api on 2026-11-30: the dispatch "
-                "body, the registered custom header, the 204 inside one second, the callback endpoint and the "
-                "five minute token. the suite drives a real dispatch through the gate and builds the reply. no "
+    "evidence": "read from developers.kakao.com/docs/ko/bot/webhook and /rest-api on 2026-11-30 and re-read on "
+                "2026-12-03: the dispatch body, the registered custom header, the 204 inside one second, the "
+                "callback endpoint, the five minute token, and the eight bubble components including simpleImage. "
+                "the suite drives a real dispatch through the gate and builds both a text and an image reply. no "
                 "message has arrived, and the bot api is a partnership product, so a real one needs approval",
 }
 
@@ -146,7 +156,26 @@ def handle(raw_body, headers, env=None, now=None):
             "means": "acknowledged inside a second; the reply goes to the callback api before the token expires"}
 
 
-def reply_plan(text, callback_token, event_at=None, now=None, env=None):
+def scrapable(url):
+    """kakao fetches the image from its own network, so a url that only resolves inside this box is not a url."""
+    said = str(url or "").strip()
+    if not said:
+        return False, "no image url"
+    if not said.lower().startswith(("http://", "https://")):
+        return False, "an image url has to be http or https: kakao fetches it, so data: and file: are not urls it can open"
+    rest = said.split("://", 1)[1]
+    host = rest.split("/", 1)[0].split("@")[-1].split(":")[0].lower()
+    if not host or "." not in host:
+        return False, f"\"{host or said}\" is not a public host name: kakao scrapes the image from its own network"
+    if host.startswith(PRIVATE_HOSTS) or host.endswith(PRIVATE_HOSTS):
+        return False, (f"\"{host}\" is this box or a private network: kakao scrapes the image from its own network, "
+                       "so it needs a host the public internet can reach")
+    if host.split(".")[0] == "172" and host.split(".")[1].isdigit() and 16 <= int(host.split(".")[1]) <= 31:
+        return False, f"\"{host}\" is a private network address: kakao scrapes the image from its own network"
+    return True, "ok"
+
+
+def reply_plan(text, callback_token, event_at=None, now=None, image_url=None, alt_text=None, env=None):
     """the callback body, and the two headers it needs. a token older than five minutes is refused, not sent."""
     env = env if env is not None else os.environ
     token = env.get("KAKAO_BOT_TOKEN")
@@ -159,9 +188,41 @@ def reply_plan(text, callback_token, event_at=None, now=None, env=None):
         return {"sendable": False,
                 "why": f"the callback token expired {now - event_at - CALLBACK_TTL}s ago: it lives five minutes, "
                        "so this reply is late rather than unsendable in principle"}
-    body = {"skillResponse": {"version": "2.0",
-                              "template": {"outputs": [{"simpleText": {"text": text}}]}}}
-    return {"sendable": True, "url": CALLBACK, "method": "POST", "body": body,
+    said = str(text or "")
+    if len(said) > TEXT_MAX:
+        return {"sendable": False, "why": f"{len(said)} characters: a simpleText holds {TEXT_MAX}, so this is a "
+                                          "second bubble or a card rather than one text"}
+    outputs = []
+    if said.strip():
+        outputs.append({"simpleText": {"text": said}})
+    cut = None
+    if image_url is not None:
+        ok, why = scrapable(image_url)
+        if not ok:
+            return {"sendable": False, "why": why}
+        alt = str(alt_text or "").strip()
+        if len(alt) > ALT_MAX:
+            cut = len(alt)
+            alt = alt[:ALT_MAX]
+        bubble = {"imageUrl": str(image_url).strip()}
+        if alt:
+            bubble["altText"] = alt
+        outputs.append({"simpleImage": bubble})
+    if not outputs:
+        return {"sendable": False, "why": "nothing to send: no text and no image, and an empty bubble is a 400"}
+    if len(outputs) > OUTPUTS_MAX:
+        return {"sendable": False, "why": f"{len(outputs)} outputs: a template carries at most {OUTPUTS_MAX}"}
+    body = {"skillResponse": {"version": "2.0", "template": {"outputs": outputs}}}
+    plan = {"sendable": True, "url": CALLBACK, "method": "POST", "body": body,
             "headers": {"Authorization": f"KakaoAK {token}", "X-Bot-Callback-Token": callback_token,
                         "Content-Type": "application/json"},
-            "means": "a skill response: the same object the chatbot builder takes, sent by hand"}
+            "means": "a skill response: the same object the chatbot builder takes, sent by hand",
+            "scraped": bool(image_url is not None),
+            "note": "kakao fetches the image itself when it sends, so the url has to stay open until then: a signed "
+                    "link that dies first sends a bubble with nothing in it"}
+    if cut:
+        plan["alt_text_cut"] = {"from": cut, "to": ALT_MAX}
+    if TEXT_SHOWN < len(said) <= TEXT_MAX:
+        plan["folded"] = {"chars": len(said), "shown": TEXT_SHOWN,
+                          "means": "kakao shows the first 500 and folds the rest behind a see-all button"}
+    return plan

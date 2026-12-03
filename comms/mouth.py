@@ -12,6 +12,7 @@ a provider rest call, an smtp message, or a refusal that names why this lane has
 nothing here sends by itself. `deliver` takes an opener, so the suite drives it without a network and
 the command only sends when a human asks for `--live`.
 """
+import inspect
 import json
 import os
 import smtplib
@@ -36,7 +37,8 @@ MOUTHS = {
                 "target": "a channel id, and only one that addressed the agent"},
     "wechat": {"plan": "reply_plan", "args": {"text": "text"},
                "target": "no person: a wecom robot answers the room its webhook belongs to"},
-    "kakaotalk": {"plan": "reply_plan", "args": {"text": "text", "callback_token": "token"},
+    "kakaotalk": {"plan": "reply_plan", "args": {"text": "text", "callback_token": "token",
+                                                 "image_url": "image", "alt_text": "alt"},
                   "target": "the callback token from the event, which dies in five minutes"},
     "email": {"plan": "relay_plan", "args": {"to": "to", "subject": "subject", "body": "text"},
               "target": "an address, and the lane relays it over smtp"},
@@ -65,16 +67,35 @@ REST = {
 }
 
 
+_TAKES = {}
+
+
+def _takes(lane, plan_name):
+    """which parameter names a lane's own plan accepts, read from the signature rather than a second table."""
+    if lane not in _TAKES:
+        fn = getattr(registry._load(lane), plan_name, None)
+        _TAKES[lane] = set(inspect.signature(fn).parameters) if fn else set()
+    return _TAKES[lane]
+
+
 def mouths():
-    """the inventory: every lane, and either its mouth or the reason it has none."""
+    """the inventory: every lane, either its mouth or the reason it has none, and whether it takes a picture.
+
+    the image flag is read from the plan's own signature rather than a second table, so a lane that learns to
+    carry an image shows up here without anyone remembering to add it, and a lane that does not cannot be
+    advertised as if it did.
+    """
     rows = {}
     for name in registry.folders():
         if name in MOUTH_WHY:
-            rows[name] = {"mouth": False, "why": MOUTH_WHY[name]}
+            rows[name] = {"mouth": False, "why": MOUTH_WHY[name], "image": False}
         elif name in MOUTHS:
-            rows[name] = {"mouth": True, "target": MOUTHS[name]["target"]}
+            row = MOUTHS[name]
+            rows[name] = {"mouth": True, "target": row["target"],
+                          "image": bool(row["plan"]) and "image_url" in _takes(name, row["plan"])}
         else:
-            rows[name] = {"mouth": False, "why": "no mouth and no reason: this lane is unwired outbound"}
+            rows[name] = {"mouth": False, "why": "no mouth and no reason: this lane is unwired outbound",
+                          "image": False}
     return rows
 
 
@@ -110,11 +131,16 @@ def _whatsapp(context, env):
             "means": "a reply leaves from the account the human already uses, so it reads like them"}
 
 
-def plan(lane, to=None, text="", env=None, token=None, subject="", addressed=False):
-    """the request this lane would make, or the reason it will not. never sends."""
+def plan(lane, to=None, text="", env=None, token=None, subject="", addressed=False, image=None, alt=None):
+    """the request this lane would make, or the reason it will not. never sends.
+
+    an image is a bubble rather than a second message, so a lane that can carry one says so in its own plan
+    signature, and a lane that cannot refuses rather than sending the text alone and letting the caller think
+    the picture went with it.
+    """
     env = env if env is not None else os.environ
     lane = str(lane or "").strip().lower()
-    if not str(text or "").strip():
+    if not str(text or "").strip() and not image:
         return {"sendable": False, "lane": lane, "why": "an empty reply is not a reply"}
     if lane in MOUTH_WHY:
         return {"sendable": False, "lane": lane, "why": MOUTH_WHY[lane]}
@@ -122,7 +148,13 @@ def plan(lane, to=None, text="", env=None, token=None, subject="", addressed=Fal
     if not row:
         return {"sendable": False, "lane": lane, "why": f"no lane called {lane}",
                 "lanes": sorted(set(MOUTHS) | set(MOUTH_WHY))}
-    context = {"to": to, "text": text, "token": token, "subject": subject, "addressed": addressed}
+    if image and (row["plan"] is None or "image_url" not in _takes(lane, row["plan"])):
+        return {"sendable": False, "lane": lane,
+                "why": f"{lane} has no image in its {row['plan'] or 'mouth'}, so the text alone would go and the "
+                       "picture would not, which reads as sent",
+                "means": "the lane that carries an image today is kakaotalk, through a simpleImage bubble"}
+    context = {"to": to, "text": text, "token": token, "subject": subject, "addressed": addressed,
+               "image": image, "alt": alt}
     raw = _whatsapp(context, env) if row["plan"] is None else _ask(lane, row, context, env)
     return _normalise(lane, raw, context, env)
 
@@ -136,8 +168,9 @@ def _normalise(lane, raw, context, env):
     if raw.get("header"):
         headers[raw["header"][0]] = raw["header"][1]
     if raw.get("url"):
-        return {"sendable": True, "lane": lane, "transport": "http", "method": raw.get("method") or "POST",
+        said = {"sendable": True, "lane": lane, "transport": "http", "method": raw.get("method") or "POST",
                 "url": raw["url"], "headers": headers, "body": raw.get("body"), "means": raw.get("means")}
+        return {**said, **_notes(raw)}
     rest = REST.get(lane)
     if rest:
         body = dict(raw)
@@ -159,6 +192,12 @@ def _normalise(lane, raw, context, env):
                 "mail": {"to": raw.get("to"), "subject": raw.get("subject") or "", "body": raw.get("body")},
                 "means": "the lane relays over smtp: no provider api, one url, gated like everything else"}
     return {"sendable": False, "lane": lane, "why": "the lane planned something this mouth cannot carry"}
+
+
+def _notes(raw):
+    """what the lane said about its own plan: a folded text, a cut alt, an image kakao will fetch itself."""
+    said = {key: raw[key] for key in ("scraped", "note", "folded", "alt_text_cut") if key in raw}
+    return {"plan_notes": said} if said else {}
 
 
 def deliver(planned, env=None, opener=None, timeout=10):
@@ -230,7 +269,7 @@ def _smtp(planned, env):
         return {"sent": False, "why": f"smtp refused: {exc}"}
 
 
-def reply_to(entry, text="", env=None, token=""):
+def reply_to(entry, text="", env=None, token="", image=None, alt=None):
     """a stored envelope in, the reply that goes back out: the lane and the target are already in it."""
     entry = entry or {}
     lane = str(entry.get("channel") or entry.get("lane") or "").strip().lower()
@@ -239,4 +278,4 @@ def reply_to(entry, text="", env=None, token=""):
     to = entry.get("sender") if lane == "email" else (entry.get("thread") or entry.get("sender"))
     subject = entry.get("subject") or ""
     return plan(lane, to=to, text=text, env=env, token=token or entry.get("reply_to") or "",
-                subject=f"re: {subject}" if subject else "", addressed=True)
+                subject=f"re: {subject}" if subject else "", addressed=True, image=image, alt=alt)

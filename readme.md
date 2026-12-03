@@ -101,6 +101,11 @@ and `bin/comms reply --id <envelope> --text hi` reads the lane and the target of
 replying to a telegram thread and a line user is the same command. nothing posts until `--live`, because
 sending is an external act and a plan is not.
 
+an image rides the same command: `--image` and `--alt`, and a lane that can carry one says so in its own
+plan signature, which is where `mouths` reads it. so `say --lane kakaotalk --image https://... ` builds a
+simpleImage bubble, and the same call to telegram refuses rather than sending the text alone, because a
+picture that quietly did not go reads as sent.
+
 four lanes have no mouth of their own, and the difference is worth keeping: imessage's send endpoint
 is not written down in this tree, so the mouth refuses to invent a url; signal's mouth is the same
 signal-cli on the same device; meetings and streaming have no message to post, one being a call and the
@@ -162,9 +167,11 @@ separate act.
 album share a timestamp and have no caption, so without them the second is dropped as a retry of the first.
 
 a lane that has not read its carrier's media shape says so in its `LANE` dict, and the suite fails a lane with
-no `media` key at all. eight lanes are wired today (telegram, slack, line, viber, wechat, email, whatsapp and
-discord); signal, imessage, meetings, streaming and kakaotalk name what they have not read rather than storing
-an empty body and calling it a message.
+no `media` key at all. nine lanes are wired today (telegram, slack, line, viber, wechat, email, whatsapp,
+discord and kakaotalk, which carries no media inbound because its dispatch has none and an image bubble
+outbound); signal, imessage, meetings and streaming name what they have not read rather than storing an empty
+body and calling it a message. the count in that sentence is checked against the `LANE` dicts, so it cannot
+drift again without the suite saying so.
 
 discord is the one that needed a shaper before it needed media: the lane had a watch plan and a reply plan and
 nothing between them, so a dispatch never became a message at all. `normalize` reads a `message_create` into the
@@ -174,6 +181,14 @@ mention. the bot's id comes from the ready payload or `DISCORD_BOT_USER_ID`, and
 refused rather than guessed at, because a name-drop is not a mention. an attachment is a signed cdn url that
 opens while its signature holds, with the content type and size beside it, and a sticker carries no url in the
 payload, so the part keeps its id and names the cdn path its format type would serve.
+
+kakaotalk is the one where "unread" was the wrong word. its dispatch carries `content` and a `callbackToken`
+and no attachment at all, so a photo cannot arrive and nothing is being dropped: the lane said it had not read
+an attachment object that does not exist, which reads as "photos work, just not here". the other half is real,
+though, and now built: the callback accepts eight bubbles, one of which is `simpleImage`, so an image goes out
+as `{"imageUrl": ...}` and kakao fetches it itself. that fetch is the catch worth stating: the url has to be
+reachable from kakao's network and alive at send time, so `localhost`, a private address, a `data:` uri and a
+signed link that dies first are all refused before anything is sent rather than after a bubble arrives empty.
 
 whatsapp is the one worth a sentence, because waha's own docs describe two honest states: it hands a url when it
 downloaded the file, and a mimetype with a null url when `MEDIA_DOWNLOAD` is off. the second is not a failure to

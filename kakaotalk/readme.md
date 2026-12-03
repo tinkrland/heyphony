@@ -31,6 +31,26 @@ nothing cryptographic. you register a custom header name and value in the bot se
 that shared secret is the entire proof. `X-Kakao-Webhook-Secret` is compared in constant time and a mismatch is
 a 401. the same shape as viber, and worth saying twice: a door is not a signature.
 
+## an image goes out, and no image comes in
+
+the two halves are not symmetric, and the asymmetry is kakao's. inbound, a `MESSAGE_CREATE` dispatch carries
+`content` and a `callbackToken` and nothing else: there is no attachment field, so a photo cannot arrive and
+this lane is not ignoring one. the earlier version of this page said the dispatch carried an attachment object
+that had not been read, which promised a capability the carrier does not have.
+
+outbound, the callback takes eight bubble components, and `simpleImage` is one of them: `{"imageUrl": "...",
+"altText": "..."}`, with the alt text capped at 50 characters. so `reply_plan(..., image_url=...)` sends a
+photo, and `reply_plan("", ..., image_url=...)` sends one with no text bubble beside it rather than an empty
+`simpleText` that kakao rejects.
+
+the catch is that kakao fetches the image from its own network at send time. a `localhost` url, a private
+address, a `data:` uri or a host with no dot in it is refused before anything is sent, because the alternative
+is a bubble that arrives empty and a caller who thinks it worked. a signed link is accepted and the plan says
+so plainly: it has to outlive the send.
+
+two ceilings are read from the docs rather than guessed: a `simpleText` holds 1,000 characters, and past 500
+kakao folds the rest behind a see-all button, which the plan reports instead of truncating silently.
+
 ## what is refused
 
 - a personal account. there is no api for one, and a scraper wearing borrowed cookies is refused by the
