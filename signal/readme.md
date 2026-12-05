@@ -48,4 +48,30 @@ the transport is `signal-cli` (unofficial, and honest about it) or its rest wrap
 nothing here reimplements libsignal and nothing here pretends signal has a bot api:
 it does not, which is why the lane is a cli and a wrapper, not an oauth app.
 
+## the stream is the intake
+
+signal-cli has no webhook to point anywhere, so this lane reads what the linked device prints:
+
+```
+signal-cli -o json receive            # one object per line
+bin/comms signal --stream stream.jsonl
+```
+
+each line is shaped or refused by name, and the refusal is the useful half. a `syncMessage` is refused because
+it is this account's own send from another device, and storing it would make the agent answer itself. a
+`receiptMessage`, a `typingMessage` and a `callMessage` are refused as states rather than messages, a reaction
+or a delete names something already stored, and a group is a room, which is never whitelisted. a sealed sender
+arrives with no number at all, so the sender is whichever of name, number or uuid the carrier gave.
+
+an attachment is an id and a file already on disk: `signal-cli` downloads it into `attachments/<id>`, so the
+part carries the id and the name rather than a url it does not have, and a voice note says so itself. the
+caption is the body when there is no text. two compromises are named rather than hidden: a view-once photo is
+stored because the file is already written, and a disappearing message is kept past its expiry because the copy
+is ours. a sticker carries a pack and is still unread.
+
+who may speak is `SIGNAL_ALLOWED_SENDERS`, and unset means nobody, as everywhere in this branch. an entry is a
+whole sender rather than a fragment: a number compares on its digits, so `+91 98765 43210` and
+`+919876543210` are one person, and `+91` is nobody, because a country code is not a person. a uuid or a
+name compares exactly and case-insensitively.
+
 gate: `SIGNAL_CLI_URL` (a running signal-cli-rest-api) or a linked device file.

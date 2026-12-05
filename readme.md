@@ -168,10 +168,11 @@ album share a timestamp and have no caption, so without them the second is dropp
 
 a lane that has not read its carrier's media shape says so in its `LANE` dict, and the suite fails a lane with
 no `media` key at all. nine lanes are wired today (telegram, slack, line, viber, wechat, email, whatsapp,
-discord and kakaotalk, which carries no media inbound because its dispatch has none and an image bubble
-outbound); signal, imessage, meetings and streaming name what they have not read rather than storing an empty
-body and calling it a message. the count in that sentence is checked against the `LANE` dicts, so it cannot
-drift again without the suite saying so.
+discord and signal, whose attachments are files signal-cli already wrote to disk); kakaotalk carries no
+attachment inbound at all, because its dispatch has none and an image bubble only outbound; imessage, meetings
+and streaming name what they have not read rather than storing an empty body and calling it a message. the
+count in that sentence is checked against the `LANE` dicts, so it cannot drift again without the suite saying
+so.
 
 discord is the one that needed a shaper before it needed media: the lane had a watch plan and a reply plan and
 nothing between them, so a dispatch never became a message at all. `normalize` reads a `message_create` into the
@@ -189,6 +190,13 @@ though, and now built: the callback accepts eight bubbles, one of which is `simp
 as `{"imageUrl": ...}` and kakao fetches it itself. that fetch is the catch worth stating: the url has to be
 reachable from kakao's network and alive at send time, so `localhost`, a private address, a `data:` uri and a
 signed link that dies first are all refused before anything is sent rather than after a bubble arrives empty.
+
+signal is the lane where the carrier has already done the download. there is no url to fetch, because
+signal-cli writes the file into its own data dir under `attachments/<id>`, so the part carries the id, the name
+and a line saying a reader opens it on the machine that linked the device. two compromises are named in the
+`LANE` dict rather than hidden: a view-once photo is stored anyway, because the file is already on disk, and a
+disappearing message is kept past its expiry, because the copy is ours. a sticker carries a pack and stays
+unread.
 
 whatsapp is the one worth a sentence, because waha's own docs describe two honest states: it hands a url when it
 downloaded the file, and a mimetype with a null url when `MEDIA_DOWNLOAD` is off. the second is not a failure to

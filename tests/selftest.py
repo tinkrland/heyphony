@@ -3146,7 +3146,13 @@ class TestKakaoTalkSendsAPhotoAndCannotReceiveOne(unittest.TestCase):
         from comms import registry
         spelled = {8: "eight", 9: "nine", 10: "ten", 11: "eleven", 12: "twelve", 13: "thirteen"}
         lanes = registry.lanes()
-        wired = [n for n, spec in lanes.items() if not str(spec.get("media") or "").startswith("unread")]
+        # three buckets, not two: "wired", "the carrier sends no media at all", and "unread". a lane that has
+        # nothing to read is not wired, and counting it as wired is how this sentence drifted to ten.
+        wired = [n for n, spec in lanes.items() if str(spec.get("media") or "").startswith("wired")]
+        none_inbound = [n for n, spec in lanes.items() if str(spec.get("media") or "").startswith("none")]
+        unread = [n for n, spec in lanes.items() if str(spec.get("media") or "").startswith("unread")]
+        self.assertEqual(len(wired) + len(none_inbound) + len(unread), len(lanes),
+                         "every lane's media key starts with wired, none or unread, so the three buckets cover it")
         page = " ".join((ROOT / "readme.md").read_text().split())
         said = f"{spelled[len(wired)]} lanes are wired today"
         self.assertIn(said, page, f"{len(wired)} lanes are wired ({sorted(wired)}), and the page disagrees")
@@ -3156,7 +3162,9 @@ class TestKakaoTalkSendsAPhotoAndCannotReceiveOne(unittest.TestCase):
             self.assertIn(name, named, f"{name} is wired and the page leaves it out of the count")
         for name in lanes:
             if name not in wired:
-                self.assertIn(name, rest, f"{name} is unwired and the page does not say so")
+                self.assertIn(name, rest, f"{name} is not wired and the page does not say so")
+        for name in none_inbound:
+            self.assertNotIn(name, named, f"{name} sends no media and the page counts it among the wired")
 
 class TestWhatsAppHandsAPhotoWithOrWithoutAUrl(unittest.TestCase):
     """waha's docs name two states: a url when it downloaded the file, and a mimetype with no url when it did not."""
@@ -3216,6 +3224,172 @@ class TestWhatsAppHandsAPhotoWithOrWithoutAUrl(unittest.TestCase):
         self.assertNotIn("id", named["raw"] or {}, "a named id is the id, not a field left lying in raw")
         made = envelope.envelope("whatsapp", sender="111", body="hi", at=1767000000)
         self.assertEqual(made["id"], "whatsapp:1767000000:111")
+
+
+class TestSignalShapesItsOwnStream(unittest.TestCase):
+    """signal has no webhook: signal-cli prints json, and this lane reads it rather than waiting for a post."""
+
+    def setUp(self):
+        self.signal = lane("signal")
+
+    def line(self, **data):
+        said = {"envelope": {"sourceNumber": "+15550001", "sourceName": "Ava", "sourceUuid": "uuid-1",
+                             "timestamp": 1764835200123, "dataMessage": data}}
+        return json.dumps(said)
+
+    def test_a_line_becomes_the_envelope_and_the_clock_is_seconds(self):
+        said = self.signal.normalize(self.line(message="the invoice is attached"))
+        self.assertTrue(said["ok"])
+        held = said["envelope"]
+        self.assertEqual(held["channel"], "signal")
+        self.assertEqual(held["body"], "the invoice is attached")
+        self.assertEqual(held["at"], 1764835200, "signal-cli prints milliseconds and the envelope holds a second")
+        self.assertEqual(held["sender"], "Ava", "the name is preferred, and a sealed sender has only a uuid")
+        self.assertEqual(held["thread"], "Ava")
+        self.assertIn("uuid-1", held["id"])
+
+    def test_a_caption_with_no_text_is_the_body_and_the_part_names_no_url(self):
+        said = self.signal.normalize(self.line(message="", attachments=[
+            {"contentType": "image/jpeg", "filename": "receipt.jpg", "id": "abc123", "size": 40213,
+             "width": 900, "height": 1200, "caption": "the invoice"}]))
+        self.assertTrue(said["ok"])
+        self.assertEqual(said["envelope"]["body"], "the invoice")
+        part = said["envelope"]["media"][0]
+        self.assertEqual((part["kind"], part["id"], part["name"]), ("photo", "abc123", "receipt.jpg"))
+        self.assertIsNone(part["url"], "there is no url: signal-cli wrote the file into its own data dir")
+        self.assertIn("attachments/<id>", part["auth"])
+
+    def test_a_voice_note_says_so_itself_even_with_a_dull_mime(self):
+        said = self.signal.normalize(self.line(message="", attachments=[
+            {"contentType": "application/octet-stream", "filename": "note", "id": "v1", "isVoiceNote": True}]))
+        self.assertEqual(said["envelope"]["media"][0]["kind"], "voice")
+
+    def test_an_album_stops_at_ten_parts_rather_than_growing_the_envelope(self):
+        said = self.signal.normalize(self.line(message="", attachments=[
+            {"contentType": "image/png", "id": f"p{n}"} for n in range(12)]))
+        self.assertEqual(len(said["envelope"]["media"]), 10)
+
+    def test_a_group_is_a_room_and_is_refused_with_the_room_in_the_detail(self):
+        said = self.signal.normalize(self.line(message="hi", groupInfo={
+            "groupId": "g1", "groupName": "the team", "type": "DELIVER"}))
+        self.assertFalse(said["ok"])
+        self.assertEqual(said["kind"], "group")
+        self.assertIn("never whitelisted", said["why"])
+        self.assertIn("the team", said["detail"])
+
+    def test_a_sync_message_is_refused_because_the_agent_would_answer_itself(self):
+        said = self.signal.normalize(json.dumps({"envelope": {"sourceNumber": "+1", "timestamp": 1764835200000,
+                                                              "syncMessage": {"sentMessage": {}}}}))
+        self.assertFalse(said["ok"])
+        self.assertIn("answer itself", said["why"])
+
+    def test_receipts_typing_and_calls_are_refused_each_with_its_own_reason(self):
+        for key, word in (("receiptMessage", "read receipt"), ("typingMessage", "typing"),
+                          ("callMessage", "cannot join")):
+            said = self.signal.normalize(json.dumps({"envelope": {"sourceNumber": "+1", "timestamp": 1,
+                                                                  key: {"x": 1}}}))
+            self.assertFalse(said["ok"], key)
+            self.assertIn(word, said["why"], key)
+
+    def test_a_reaction_and_a_delete_name_another_message_and_are_refused(self):
+        for key in ("reaction", "remoteDelete", "pollVote"):
+            said = self.signal.normalize(self.line(**{key: {"x": 1}}))
+            self.assertFalse(said["ok"], key)
+            self.assertEqual(said["kind"], key)
+            self.assertNotIn("not json", said["why"], key)
+
+    def test_a_sealed_sender_with_no_number_still_has_a_sender(self):
+        said = self.signal.normalize(json.dumps({"envelope": {"sourceUuid": "only-a-uuid", "timestamp": 1764835200000,
+                                                              "dataMessage": {"message": "hi"}}}))
+        self.assertTrue(said["ok"])
+        self.assertEqual(said["envelope"]["sender"], "only-a-uuid")
+
+    def test_a_row_with_nobody_or_no_clock_is_refused_rather_than_stored_as_a_guess(self):
+        nobody = self.signal.normalize(json.dumps({"envelope": {"timestamp": 1764835200000,
+                                                                "dataMessage": {"message": "hi"}}}))
+        self.assertFalse(nobody["ok"])
+        self.assertIn("no sender", nobody["why"])
+        no_clock = self.signal.normalize(json.dumps({"envelope": {"sourceNumber": "+1",
+                                                                  "dataMessage": {"message": "hi"}}}))
+        self.assertFalse(no_clock["ok"])
+        self.assertIn("no timestamp", no_clock["why"])
+
+    def test_a_system_event_with_no_text_and_no_media_is_not_a_message(self):
+        self.assertFalse(self.signal.normalize(self.line())["ok"])
+        self.assertFalse(self.signal.normalize(self.line(message="   "))["ok"])
+
+    def test_something_that_is_not_json_says_which_flag_prints_json(self):
+        said = self.signal.normalize("INFO received message")
+        self.assertFalse(said["ok"])
+        self.assertIn("-o json", said["why"])
+
+    def test_the_whitelist_is_the_decision_and_unset_means_nobody(self):
+        path = pathlib.Path(tempfile.mkdtemp()) / "stream.jsonl"
+        path.write_text(self.line(message="one") + "\n" + self.line(message="two") + "\n", encoding="utf-8")
+        closed = self.signal.read_stream(str(path), env={})
+        self.assertEqual(closed["count"], 0)
+        self.assertEqual(len(closed["refused"]), 2)
+        self.assertIn("SIGNAL_ALLOWED_SENDERS is unset", closed["refused"][0]["why"])
+        opened = self.signal.read_stream(str(path), env={"SIGNAL_ALLOWED_SENDERS": "Ava"})
+        self.assertEqual(opened["count"], 2)
+        stranger = self.signal.read_stream(str(path), env={"SIGNAL_ALLOWED_SENDERS": "+19999999"})
+        self.assertEqual(stranger["count"], 0)
+        self.assertIn("is not in SIGNAL_ALLOWED_SENDERS", stranger["refused"][0]["why"])
+
+    def test_an_allowlist_entry_is_a_whole_sender_and_not_a_fragment(self):
+        """a country code is not a person: the substring match this replaced let "+91" open every indian number."""
+        self.assertFalse(self.signal.permitted("+919876543210", ["+91"]))
+        self.assertFalse(self.signal.permitted("Ava", ["Av"]))
+        self.assertFalse(self.signal.permitted("Ava", []))
+        self.assertFalse(self.signal.permitted("", ["Ava"]))
+
+    def test_a_number_compares_on_its_digits_and_a_name_on_its_letters(self):
+        self.assertTrue(self.signal.permitted("+91 98765 43210", ["+919876543210"]))
+        self.assertTrue(self.signal.permitted("+919876543210", ["0091 98765 43210"]))
+        self.assertTrue(self.signal.permitted("Ava", ["ava"]))
+        self.assertTrue(self.signal.permitted("uuid-1", ["UUID-1"]))
+
+    def test_a_short_entry_whitelists_nobody_through_the_stream(self):
+        path = pathlib.Path(tempfile.mkdtemp()) / "stream.jsonl"
+        path.write_text(self.line(message="hi") + "\n", encoding="utf-8")
+        said = self.signal.read_stream(str(path), env={"SIGNAL_ALLOWED_SENDERS": "Av"})
+        self.assertEqual(said["count"], 0)
+        self.assertIn("is not in SIGNAL_ALLOWED_SENDERS", said["refused"][0]["why"])
+
+    def test_a_half_written_line_costs_that_line_and_not_the_run(self):
+        """a killed signal-cli leaves a truncated tail, and one bad byte is not a reason to drop the stream."""
+        path = pathlib.Path(tempfile.mkdtemp()) / "stream.jsonl"
+        good = self.line(message="one").encode()
+        path.write_bytes(good + b"\n" + good[:40] + b"\xff\xfe\n" + self.line(message="three").encode() + b"\n")
+        said = self.signal.read_stream(str(path), env={"SIGNAL_ALLOWED_SENDERS": "Ava"})
+        self.assertTrue(said["ok"])
+        self.assertEqual(said["count"], 2, "the two whole lines survive and the broken one is refused")
+        self.assertEqual(said["refused"][0]["line"], 2)
+
+    def test_the_lane_names_the_two_compromises_it_keeps(self):
+        media = self.signal.LANE["media"]
+        self.assertTrue(media.startswith("wired:"), media)
+        self.assertIn("view-once", media)
+        self.assertIn("disappearing", media)
+
+    def test_the_verb_reads_a_stream_and_exits_two_when_the_file_is_not_there(self):
+        path = pathlib.Path(tempfile.mkdtemp()) / "stream.jsonl"
+        path.write_text(self.line(message="one") + "\n", encoding="utf-8")
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = comms_cli.main(["signal", "--stream", str(path)])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(buffer.getvalue())["count"], 0, "the gate is closed, so nothing is stored")
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            missing = comms_cli.main(["signal", "--stream", str(path) + ".gone"])
+        self.assertEqual(missing, 2)
+        self.assertIn("cannot read", json.loads(buffer.getvalue())["why"])
+
+    def test_the_page_counts_signal_among_the_wired_lanes(self):
+        page = " ".join((ROOT / "readme.md").read_text().split())
+        said = page[page.index("lanes are wired today"):]
+        self.assertIn("signal", said.split(");")[0], "signal is wired now, and the count names it")
 
 
 if __name__ == "__main__":

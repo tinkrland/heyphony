@@ -94,6 +94,14 @@ def cmd_go_live(args):
 
 def cmd_signal(args):
     mod = registry._load("signal")
+    if args.stream:
+        try:
+            said = mod.read_stream(args.stream)
+        except OSError as failed:
+            _out({"ok": False, "why": f"cannot read {args.stream}: {failed.strerror or failed}"})
+            return 2
+        _out(said)
+        return 0
     _out(mod.registration_plan(args.path))
 
 
@@ -339,7 +347,10 @@ def build_parser():
     wa = sub.add_parser("watch"); wa.set_defaults(func=cmd_watch)
     g = sub.add_parser("go-live"); g.add_argument("--platform", default="twitch")
     g.set_defaults(func=cmd_go_live)
-    sg = sub.add_parser("signal"); sg.add_argument("--path", default="link-device")
+    sg = sub.add_parser("signal", help="the linked device, or a stream it already wrote")
+    sg.add_argument("--path", default="link-device")
+    sg.add_argument("--stream", default=None,
+                    help="a file of signal-cli -o json lines: what shaped, what was refused, and why")
     sg.set_defaults(func=cmd_signal)
     au = sub.add_parser("audio", help="the mic rail per room, and which parts are free software")
     au.add_argument("--meeting", default="zoom")
