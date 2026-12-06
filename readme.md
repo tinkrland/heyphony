@@ -76,6 +76,21 @@ them would be a route nobody calls. each carries `route_why` in its `LANE` dict,
 under `no_route`, and a test fails if a lane is neither routed, nor legacy, nor able to say why it is neither. the
 distinction the test protects is between "the carrier never posts anywhere" and "nobody wired it".
 
+### a body has a size, and a sender has a clock
+
+the catcher reads the body before it routes, for the reason below, and it used to read the length as a number and
+trust it. three things followed from that. a chunked body, which is what a carrier sends when it streams, has no
+`Content-Length`, so it was read as zero and stored as an empty object that had been acknowledged. a length that
+was not a number raised where nobody could answer. and one client that connected and then said nothing held the
+single thread the server runs on, so all thirteen lanes waited behind it.
+
+so `read_body` is its own function with its own refusals: a chunked body is walked chunk by chunk up to the limit,
+a `Content-Length` over the limit is a `413` before a byte is parsed, a length that is not a number is a `400`
+rather than a stack trace, and the connection carries a read timeout so a silent client is dropped instead of
+holding the door. the limit is `HEYPHONY_MAX_BODY`, one mebibyte unless you say otherwise, and the clock is
+`HEYPHONY_BODY_TIMEOUT`, fifteen seconds. a body that is refused is closed rather than drained on purpose: reading
+the rest of something we just said no to is the denial of service we are refusing.
+
 turnkey is where this is going, and the honest place to measure from is what already runs: every lane on this branch is **built**, and the word is doing exact work: the gate and the payload shape are in this tree, and so is the catcher route wherever the carrier posts to a url, which is nine of the thirteen. the other four dial out instead of listening, and each names that in its `LANE` dict rather than leaving a reader to guess. what is missing is not code, it is a message from the real carrier, which is the only thing that makes a lane `verified`. `bin/comms status` reports the rung per lane, and an unset secret reads `closed` rather than either of them.
 
 five states, defined once in `envelope.py` as `STATES` with the one-line `MEANS` beside it, so a lane cannot claim a rung that does not exist:

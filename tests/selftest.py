@@ -541,13 +541,19 @@ class TestTheCatcherStoresWhatItVerifies(unittest.TestCase):
         self.addCleanup(httpd.shutdown)
         return f"http://127.0.0.1:{httpd.server_address[1]}", stored
 
+    @staticmethod
+    def _said(raw):
+        """a 204 is a status with no body, so an empty answer is not a broken one."""
+        text = (raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw or "")).strip()
+        return json.loads(text) if text else None
+
     def post(self, url, body, headers=None):
         request = urllib.request.Request(url, data=body.encode(), method="POST", headers=headers or {})
         try:
             with urllib.request.urlopen(request, timeout=5) as answer:
-                return answer.status, json.loads(answer.read())
+                return answer.status, self._said(answer.read())
         except urllib.error.HTTPError as error:
-            return error.code, json.loads(error.read())
+            return error.code, self._said(error.read())
 
     def signed(self, secret, raw):
         """the v0 header pair slack and spectrum share, computed the way the carrier does it."""
@@ -588,6 +594,85 @@ class TestTheCatcherStoresWhatItVerifies(unittest.TestCase):
         status, _ = self.post(f"{base}/slack", raw, self.signed("not-the-secret", raw))
         self.assertEqual(status, 401)
         self.assertEqual(stored, [])
+
+    def raw(self, base, request, timeout=5):
+        import socket
+        host, port = base.replace("http://", "").split(":")
+        with socket.create_connection((host, int(port)), timeout=timeout) as sock:
+            sock.sendall(request)
+            return sock.recv(65536)
+
+    def _kakao_body(self):
+        return json.dumps({"op": 0, "t": "MESSAGE_CREATE",
+                           "d": {"id": 1, "content": "hello", "isChannelChatroom": False,
+                                 "botGroupKey": "g", "botUserKey": "u",
+                                 "timestamp": "2026-06-09T12:34:56.789Z", "callbackToken": "cb"}}).encode()
+
+    def test_a_body_over_the_limit_is_refused_and_nothing_is_stored(self):
+        base, stored = self.serve({"KAKAO_WEBHOOK_SECRET": "s", "HEYPHONY_MAX_BODY": "1024"})
+        status, body = self.post(f"{base}/kakaotalk", "x" * 4000,
+                                 {"X-Kakao-Webhook-Secret": "s", "Content-Length": "4000"})
+        self.assertEqual(status, 413, body)
+        self.assertIn("1024", body["refused"])
+        self.assertEqual(stored, [], "a refused body is not a message")
+
+    def test_a_body_at_the_limit_still_arrives(self):
+        body = self._kakao_body()
+        base, stored = self.serve({"KAKAO_WEBHOOK_SECRET": "s", "HEYPHONY_MAX_BODY": str(len(body) + 8)})
+        status, _ = self.post(f"{base}/kakaotalk", body.decode(), {"X-Kakao-Webhook-Secret": "s"})
+        self.assertEqual(status, 204)
+        self.assertEqual(len(stored), 1)
+
+    def test_a_chunked_body_is_read_rather_than_read_as_empty(self):
+        """the old path read a missing Content-Length as zero, so a chunked post was stored as an empty object."""
+        base, stored = self.serve({"KAKAO_WEBHOOK_SECRET": "s"})
+        body = self._kakao_body()
+        request = (b"POST /kakaotalk HTTP/1.1\r\nHost: x\r\nX-Kakao-Webhook-Secret: s\r\n"
+                   b"Content-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
+                   + format(len(body), "x").encode() + b"\r\n" + body + b"\r\n0\r\n\r\n")
+        answer = self.raw(base, request)
+        self.assertIn(b"204", answer.split(b"\r\n")[0])
+        self.assertEqual(len(stored), 1)
+        self.assertEqual(stored[0]["body"], "hello")
+
+    def test_a_chunked_body_over_the_limit_is_refused(self):
+        base, stored = self.serve({"KAKAO_WEBHOOK_SECRET": "s", "HEYPHONY_MAX_BODY": "64"})
+        body = self._kakao_body()
+        request = (b"POST /kakaotalk HTTP/1.1\r\nHost: x\r\nX-Kakao-Webhook-Secret: s\r\n"
+                   b"Transfer-Encoding: chunked\r\n\r\n"
+                   + format(len(body), "x").encode() + b"\r\n" + body + b"\r\n0\r\n\r\n")
+        answer = self.raw(base, request)
+        self.assertIn(b"413", answer.split(b"\r\n")[0])
+        self.assertEqual(stored, [])
+
+    def test_a_content_length_that_is_not_a_number_is_answered_not_dropped(self):
+        base, stored = self.serve({"KAKAO_WEBHOOK_SECRET": "s"})
+        request = (b"POST /kakaotalk HTTP/1.1\r\nHost: x\r\nX-Kakao-Webhook-Secret: s\r\n"
+                   b"Content-Length: abc\r\n\r\n")
+        answer = self.raw(base, request)
+        self.assertIn(b"400", answer.split(b"\r\n")[0])
+        self.assertEqual(stored, [])
+
+    def test_a_client_that_says_nothing_does_not_hold_every_lane(self):
+        """one silent connection used to hold the only thread forever, which stalls all thirteen lanes."""
+        base, stored = self.serve({"KAKAO_WEBHOOK_SECRET": "s", "HEYPHONY_BODY_TIMEOUT": "0.5"})
+        import socket
+        host, port = base.replace("http://", "").split(":")
+        silent = socket.create_connection((host, int(port)), timeout=5)
+        self.addCleanup(silent.close)
+        status, _ = self.post(f"{base}/kakaotalk", self._kakao_body().decode(),
+                              {"X-Kakao-Webhook-Secret": "s"})
+        self.assertEqual(status, 204, "the post after a stalled client was answered")
+        self.assertEqual(len(stored), 1)
+
+    def test_the_page_names_the_limit_and_the_clock_the_code_reads(self):
+        page = (ROOT / "readme.md").read_text()
+        self.assertIn(catcher.BODY_ENV, page, "the page and the variable have drifted apart")
+        self.assertIn(catcher.TIMEOUT_ENV, page)
+        self.assertEqual(catcher.body_limit({}), catcher.MAX_BODY)
+        self.assertEqual(catcher.body_timeout({}), catcher.DEFAULT_TIMEOUT)
+        self.assertEqual(catcher.body_limit({"HEYPHONY_MAX_BODY": "0"}), catcher.MAX_BODY)
+        self.assertEqual(catcher.body_limit({"HEYPHONY_MAX_BODY": "nonsense"}), catcher.MAX_BODY)
 
     def test_a_route_that_is_not_a_lane_is_a_404(self):
         base, stored = self.serve({"SLACK_SIGNING_SECRET": "s3"})

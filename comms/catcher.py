@@ -148,8 +148,102 @@ def verify(channel, raw, headers, env=None):
     return gates.slack(raw, headers, (env or os.environ).get("SLACK_SIGNING_SECRET", ""))
 
 
+MAX_BODY = 1_048_576
+BODY_ENV = "HEYPHONY_MAX_BODY"
+TIMEOUT_ENV = "HEYPHONY_BODY_TIMEOUT"
+DEFAULT_TIMEOUT = 15.0
+
+
+def body_limit(env=None):
+    """how many bytes of body this catcher will hold, from the environment, with a floor of one."""
+    env = env if env is not None else os.environ
+    try:
+        said = int(str(env.get(BODY_ENV) or MAX_BODY).strip())
+    except (TypeError, ValueError):
+        return MAX_BODY
+    return said if said > 0 else MAX_BODY
+
+
+def body_timeout(env=None):
+    """how long one client may take to say what it is sending before the connection is dropped."""
+    env = env if env is not None else os.environ
+    try:
+        said = float(str(env.get(TIMEOUT_ENV) or DEFAULT_TIMEOUT).strip())
+    except (TypeError, ValueError):
+        return DEFAULT_TIMEOUT
+    return said if said > 0 else DEFAULT_TIMEOUT
+
+
+def _exact(read, n):
+    """read exactly n bytes, because a socket read returns what it has and not what was asked for."""
+    held = b""
+    while len(held) < n:
+        got = read(n - len(held))
+        if not got:
+            break
+        held += got
+    return held
+
+
+def _chunked(readline, read, limit):
+    """a chunked body, read up to the limit rather than after it.
+
+    carriers post chunked when they stream, and the old path read the missing Content-Length as zero, so the
+    message arrived as an empty object and was acknowledged as stored. a body we cannot hold is refused here
+    instead, before anything is parsed or stored.
+    """
+    held, total = [], 0
+    while True:
+        line = readline(1024)
+        if not line:
+            return b"", {"status": 400, "why": "a chunked body that ended before its last chunk"}
+        try:
+            size = int(line.split(b";")[0].strip() or b"0", 16)
+        except ValueError:
+            return b"", {"status": 400, "why": "a chunk size that is not hexadecimal"}
+        if size == 0:
+            while True:                      # the trailer section, then the blank line that ends the body
+                tail = readline(1024)
+                if not tail or tail in (b"\r\n", b"\n"):
+                    break
+            return b"".join(held), None
+        total += size
+        if total > limit:
+            return b"", {"status": 413,
+                         "why": f"a chunked body over {limit} bytes, which this catcher will not hold"}
+        held.append(_exact(read, size))
+        read(2)                              # the CRLF that closes the chunk
+        if len(held[-1]) < size:
+            return b"", {"status": 400, "why": "a chunk that ended before its size said it would"}
+
+
+def read_body(handler, limit=None):
+    """the request body, or the reason it is refused. never reads past the limit, and never guesses a length."""
+    limit = body_limit() if limit is None else limit
+    if "chunked" in (handler.headers.get("Transfer-Encoding") or "").lower():
+        return _chunked(handler.rfile.readline, handler.rfile.read, limit)
+    said = handler.headers.get("Content-Length")
+    if said is None or not str(said).strip():
+        # no length and no chunking is a ping, and it has always been read as an empty object
+        return b"{}", None
+    try:
+        length = int(str(said).strip())
+    except (TypeError, ValueError):
+        return b"", {"status": 400, "why": "a Content-Length that is not a number, so the body has no known end"}
+    if length < 0:
+        return b"", {"status": 400, "why": "a negative Content-Length is not a body"}
+    if length > limit:
+        return b"", {"status": 413,
+                     "why": f"Content-Length says {length} bytes and this catcher holds at most {limit}"}
+    return _exact(handler.rfile.read, length), None
+
+
 def make_handler(path=None, env=None):
     class Handler(BaseHTTPRequestHandler):
+        # one client that connects and then says nothing would otherwise hold the only thread forever, and
+        # every lane in the tree would wait behind it. a read timeout is the cheapest honest answer to that.
+        timeout = body_timeout(env)
+
         def _reply(self, status, body=None):
             self.send_response(status)
             if body is not None:
@@ -190,8 +284,14 @@ def make_handler(path=None, env=None):
             # the body is drained before any routing decision. answering with unread bytes still in the socket
             # makes the kernel reset the connection, and the sender sees a broken pipe instead of the 404 it
             # was just given, then retries. a wrong path is a cheap answer, a reset is an expensive one.
-            length = int(self.headers.get("Content-Length") or 0)
-            raw = (self.rfile.read(length) if length else b"{}").decode("utf-8", "replace")
+            raw, problem = read_body(self, body_limit(env))
+            if problem:
+                # the rest of the body is unread on purpose: draining a body we just refused is the denial of
+                # service we are refusing. closing the connection is what tells the sender to stop writing.
+                self.close_connection = True
+                self._reply(problem["status"], {"refused": problem["why"], "limit": body_limit(env)})
+                return
+            raw = raw.decode("utf-8", "replace")
             headers = {k.lower(): v for k, v in self.headers.items()}
             lanes = webhooks()
             if channel in lanes:
