@@ -20,7 +20,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
-from comms import limits, registry
+from comms import limits, media, registry
 
 # args maps the lane's own parameter names onto the four things a mouth knows: who, what, and the two
 # carriers that need a token or a subject. a value that is not one of those is passed as a literal.
@@ -42,7 +42,7 @@ MOUTHS = {
                   "target": "the callback token from the event, which dies in five minutes"},
     "email": {"plan": "relay_plan", "args": {"to": "to", "subject": "subject", "body": "text"},
               "target": "an address, and the lane relays it over smtp"},
-    "whatsapp": {"plan": None, "args": {"chat_id": "to", "text": "text"},
+    "whatsapp": {"plan": None, "args": {"chat_id": "to", "text": "text"}, "image": True,
                  "target": "a chat id on the session the human already uses"},
 }
 
@@ -91,8 +91,11 @@ def mouths():
             rows[name] = {"mouth": False, "why": MOUTH_WHY[name], "image": False}
         elif name in MOUTHS:
             row = MOUTHS[name]
-            rows[name] = {"mouth": True, "target": row["target"],
-                          "image": bool(row["plan"]) and "image_url" in _takes(name, row["plan"])}
+            if "image" in row:
+                carries = bool(row["image"])
+            else:
+                carries = bool(row["plan"]) and "image_url" in _takes(name, row["plan"])
+            rows[name] = {"mouth": True, "target": row["target"], "image": carries}
         else:
             rows[name] = {"mouth": False, "why": "no mouth and no reason: this lane is unwired outbound",
                           "image": False}
@@ -117,6 +120,21 @@ def _ask(lane, row, context, env):
     return fn(env=env, **kwargs)
 
 
+# waha takes a file either as bytes or as a url it fetches itself (RemoteFile, and its mimetype is required
+# rather than guessed by the server). so an image plan is a url plus the two facts waha will not infer.
+MIME_BY_SUFFIX = {
+    ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif",
+    ".webp": "image/webp", ".heic": "image/heic", ".mp4": "video/mp4", ".mov": "video/quicktime",
+    ".ogg": "audio/ogg", ".opus": "audio/ogg", ".m4a": "audio/mp4", ".mp3": "audio/mpeg",
+    ".pdf": "application/pdf", ".txt": "text/plain", ".csv": "text/csv", ".zip": "application/zip",
+}
+
+
+def _suffix(url):
+    path = urlparse(str(url or "")).path
+    return ("." + path.rsplit(".", 1)[-1].lower()) if "." in path.rsplit("/", 1)[-1] else ""
+
+
 def _whatsapp(context, env):
     base = str(env.get("WAHA_URL") or "").rstrip("/")
     if not base:
@@ -125,10 +143,52 @@ def _whatsapp(context, env):
     headers = {"Content-Type": "application/json"}
     if env.get("WAHA_API_KEY"):
         headers["X-Api-Key"] = env["WAHA_API_KEY"]
-    return {"sendable": True, "url": f"{base}/api/sendText", "method": "POST", "headers": headers,
-            "body": {"chatId": context.get("to"), "text": context.get("text"),
-                     "session": env.get("WAHA_SESSION") or "default"},
-            "means": "a reply leaves from the account the human already uses, so it reads like them"}
+    session = env.get("WAHA_SESSION") or "default"
+    image = str(context.get("image") or "").strip()
+    if not image:
+        return {"sendable": True, "url": f"{base}/api/sendText", "method": "POST", "headers": headers,
+                "body": {"chatId": context.get("to"), "text": context.get("text"), "session": session},
+                "means": "a reply leaves from the account the human already uses, so it reads like them"}
+    ok, why = media.fetchable(image, who="waha")
+    if not ok:
+        return {"sendable": False, "why": why}
+    mime = MIME_BY_SUFFIX.get(_suffix(image))
+    if not mime:
+        return {"sendable": False,
+                "why": f"waha needs a mimetype for a remote file and \"{image}\" does not say one: give the url a "
+                       "suffix, or the picture arrives as an unknown document"}
+    body = {"chatId": context.get("to"), "session": session,
+            "file": {"url": image, "mimetype": mime, "filename": urlparse(image).path.rsplit("/", 1)[-1]},
+            "caption": context.get("text") or ""}
+    return {"sendable": True, "url": f"{base}/api/sendImage" if mime.startswith("image/")
+            else f"{base}/api/sendFile", "method": "POST", "headers": headers, "body": body,
+            "means": "waha fetches the url from its own network and posts the picture as one bubble with the caption"}
+
+
+def react(lane, to, message_id, emoji, env=None):
+    """a reaction is not a reply: it names a stored message and changes nothing about the words.
+
+    only whatsapp is here, because only whatsapp's api was read: PUT /api/reaction takes the chat, the
+    message and the emoji, and an empty emoji removes the reaction that is there.
+    """
+    env = env if env is not None else os.environ
+    lane = str(lane or "").strip().lower()
+    if lane != "whatsapp":
+        return {"sendable": False, "lane": lane,
+                "why": f"no reaction api was read for {lane}, and this tree does not invent endpoints"}
+    base = str(env.get("WAHA_URL") or "").rstrip("/")
+    if not base:
+        return {"sendable": False, "lane": lane, "why": "WAHA_URL unset: the mouth needs the session's own base url"}
+    if not str(message_id or "").strip():
+        return {"sendable": False, "lane": lane, "why": "a reaction names a message, and none was given"}
+    headers = {"Content-Type": "application/json"}
+    if env.get("WAHA_API_KEY"):
+        headers["X-Api-Key"] = env["WAHA_API_KEY"]
+    return {"sendable": True, "lane": lane, "transport": "http", "method": "PUT",
+            "url": f"{base}/api/reaction", "headers": headers,
+            "body": {"session": env.get("WAHA_SESSION") or "default", "chatId": to,
+                     "messageId": message_id, "reaction": emoji or ""},
+            "means": "an empty emoji takes the reaction off again, which is the same call"}
 
 
 def plan(lane, to=None, text="", env=None, token=None, subject="", addressed=False, image=None, alt=None):
@@ -148,7 +208,8 @@ def plan(lane, to=None, text="", env=None, token=None, subject="", addressed=Fal
     if not row:
         return {"sendable": False, "lane": lane, "why": f"no lane called {lane}",
                 "lanes": sorted(set(MOUTHS) | set(MOUTH_WHY))}
-    if image and (row["plan"] is None or "image_url" not in _takes(lane, row["plan"])):
+    carries = row["image"] if "image" in row else (bool(row["plan"]) and "image_url" in _takes(lane, row["plan"]))
+    if image and not carries:
         return {"sendable": False, "lane": lane,
                 "why": f"{lane} has no image in its {row['plan'] or 'mouth'}, so the text alone would go and the "
                        "picture would not, which reads as sent",

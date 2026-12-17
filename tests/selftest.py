@@ -1834,7 +1834,7 @@ class TestOneMouthThirteenCarriers(unittest.TestCase):
             code = cli.main(["mouths"])
         said = json.loads(buffer.getvalue())
         self.assertEqual(code, 0)
-        self.assertEqual(said["with_an_image"], ["kakaotalk"])
+        self.assertEqual(said["with_an_image"], ["kakaotalk", "whatsapp"])
 
     def test_the_page_names_the_mouth(self):
         page = (ROOT / "readme.md").read_text()
@@ -3587,6 +3587,74 @@ class TestAnImageUrlIsOneTheCarrierCanOpen(unittest.TestCase):
         ok, why = kakao.scrapable("https://localhost/a.jpg")
         self.assertFalse(ok)
         self.assertIn("kakao", why)
+
+
+class TestWhatsappCanSendAPictureAndAReaction(unittest.TestCase):
+    """waha takes a remote file (url plus a mimetype it will not infer) and reacts with a PUT, both read from its api."""
+
+    def setUp(self):
+        from comms import mouth
+        self.mouth = mouth
+        self.env = {"WAHA_URL": "https://waha.example.com/", "WAHA_API_KEY": "k", "WAHA_SESSION": "work"}
+
+    def test_a_text_is_still_one_post_to_sendtext(self):
+        said = self.mouth.plan("whatsapp", to="1203@g.us", text="hello", env=self.env)
+        self.assertEqual(said["url"], "https://waha.example.com/api/sendText")
+        self.assertEqual(said["body"], {"chatId": "1203@g.us", "text": "hello", "session": "work"})
+
+    def test_an_image_is_a_remote_file_with_the_caption_in_one_bubble(self):
+        said = self.mouth.plan("whatsapp", to="1203@g.us", text="look at this",
+                               image="https://cdn.example.com/pics/a.png", env=self.env)
+        self.assertEqual(said["url"], "https://waha.example.com/api/sendImage")
+        self.assertEqual(said["body"]["file"], {"url": "https://cdn.example.com/pics/a.png",
+                                               "mimetype": "image/png", "filename": "a.png"})
+        self.assertEqual(said["body"]["caption"], "look at this")
+        self.assertEqual(said["body"]["session"], "work")
+
+    def test_a_pdf_goes_to_sendfile_rather_than_sendimage(self):
+        said = self.mouth.plan("whatsapp", to="x", text="", image="https://cdn.example.com/a.pdf", env=self.env)
+        self.assertEqual(said["url"], "https://waha.example.com/api/sendFile")
+        self.assertEqual(said["body"]["file"]["mimetype"], "application/pdf")
+
+    def test_a_url_with_no_suffix_is_refused_because_waha_will_not_infer_the_type(self):
+        said = self.mouth.plan("whatsapp", to="x", text="hi", image="https://cdn.example.com/picture", env=self.env)
+        self.assertFalse(said["sendable"])
+        self.assertIn("mimetype", said["why"])
+
+    def test_a_private_host_is_refused_before_the_carrier_tries_to_fetch_it(self):
+        said = self.mouth.plan("whatsapp", to="x", text="hi", image="https://localhost/a.jpg", env=self.env)
+        self.assertFalse(said["sendable"])
+        self.assertIn("waha", said["why"])
+
+    def test_the_inventory_says_whatsapp_carries_a_picture(self):
+        self.assertTrue(self.mouth.mouths()["whatsapp"]["image"])
+        self.assertTrue(self.mouth.mouths()["kakaotalk"]["image"])
+        self.assertFalse(self.mouth.mouths()["telegram"]["image"])
+
+    def test_an_image_on_a_lane_without_one_is_refused_rather_than_sent_as_text(self):
+        said = self.mouth.plan("telegram", to="1", text="hi", image="https://cdn.example.com/a.jpg", env=self.env)
+        self.assertFalse(said["sendable"])
+        self.assertIn("picture", said["why"])
+
+    def test_a_reaction_is_a_put_that_names_the_message(self):
+        said = self.mouth.react("whatsapp", "1203@g.us", "true_123_abc", "\U0001F44D", env=self.env)
+        self.assertTrue(said["sendable"])
+        self.assertEqual(said["method"], "PUT")
+        self.assertEqual(said["url"], "https://waha.example.com/api/reaction")
+        self.assertEqual(said["body"]["messageId"], "true_123_abc")
+        self.assertEqual(said["body"]["reaction"], "\U0001F44D")
+
+    def test_an_empty_emoji_removes_the_reaction(self):
+        said = self.mouth.react("whatsapp", "1203@g.us", "true_1", "", env=self.env)
+        self.assertEqual(said["body"]["reaction"], "")
+
+    def test_a_reaction_with_no_message_id_is_refused(self):
+        self.assertFalse(self.mouth.react("whatsapp", "x", "", "ok", env=self.env)["sendable"])
+
+    def test_a_lane_whose_reaction_api_was_never_read_says_so(self):
+        said = self.mouth.react("line", "x", "1", "ok", env=self.env)
+        self.assertFalse(said["sendable"])
+        self.assertIn("does not invent endpoints", said["why"])
 
 
 if __name__ == "__main__":
