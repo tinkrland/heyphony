@@ -3862,9 +3862,36 @@ class TestTheCardIsThePersonEverywhere(unittest.TestCase):
         self.assertEqual(said["slack"], ["U024BE7LH"])
         self.assertEqual(said["line"], ["U1234"])
 
-    def test_a_username_that_ignores_case_is_folded(self):
-        self.assertEqual(self.cards.canonical("telegram", "@Ada"), "ada")
+    def test_a_username_is_stored_as_the_platform_spells_it(self):
+        self.assertEqual(self.cards.canonical("telegram", "@Ada"), "Ada")
         self.assertEqual(self.cards.canonical("slack", "U024BE7LH"), "U024BE7LH")
+        self.assertEqual(self.cards.canonical("line", "U1234"), "U1234")
+        self.assertEqual(self.cards.canonical("whatsapp", "Ada_42"), "Ada_42")
+
+    def test_two_spellings_of_one_username_are_two_handles_not_one(self):
+        book = [self.cards.new("Ada", {"telegram": ["@Ada"]})]
+        self.assertEqual(self.cards.resolve(book, "telegram", "@Ada")["card"], "ada")
+        self.assertIsNone(self.cards.resolve(book, "telegram", "@ada")["card"])
+
+    def test_discord_keeps_the_account_id_and_refuses_a_username(self):
+        self.assertEqual(self.cards.canonical("discord", "123456789012345678"), "123456789012345678")
+        book = [self.cards.new("Ada")]
+        said = self.cards.link(book, "ada", "discord", "ada#1234")[1]
+        self.assertEqual(said["why"], "handle-not-a-key")
+        self.assertIn("account id", said["detail"])
+        self.assertTrue(self.cards.link(book, "ada", "discord", "123456789012345678")[1]["linked"])
+
+    def test_a_discord_username_in_a_batch_writes_none_of_the_batch(self):
+        book, said = self.cards.attach([self.cards.new("Ada")], "ada",
+                                       {"telegram": ["@ada"], "discord": ["ada#1234"]})
+        self.assertFalse(said["attached"])
+        self.assertEqual(said["why"], "handle-not-a-key")
+        self.assertEqual(self.cards.person(book, "ada")["handles"], {})
+
+    def test_a_card_saved_before_the_discord_rule_still_reads(self):
+        old = [{"id": "x", "name": "X", "handles": {"discord": ["ada#1234"]}}]
+        self.assertEqual(self.cards.person(old, "x")["handles"], {"discord": ["ada#1234"]})
+        self.assertIsNone(self.cards.resolve(old, "discord", "ada#1234")["card"])
 
     def test_the_context_carries_the_last_exchange_across_every_surface(self):
         events = [{"channel": "sms", "sender": "+15551234567", "body": "by text", "at": 1},
@@ -3890,7 +3917,7 @@ class TestTheCardIsThePersonEverywhere(unittest.TestCase):
 
     def test_one_conflict_in_the_batch_writes_none_of_it(self):
         book = self.book + [self.cards.new("Bo", {"telegram": ["ada"]})]
-        book, said = self.cards.attach(book, "ada", {"discord": ["1"], "telegram": ["@ada"]})
+        book, said = self.cards.attach(book, "ada", {"discord": ["123456789012345678"], "telegram": ["@ada"]})
         self.assertFalse(said["attached"])
         self.assertEqual(said["held_by"], "bo")
         self.assertNotIn("discord", self.cards.person(book, "ada")["handles"])

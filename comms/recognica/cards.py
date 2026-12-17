@@ -112,7 +112,7 @@ def canonical(channel, handle):
                 return user.lower()  # a username on whatsapp, not a number
         if re.fullmatch(r"[\d\s+()\-]+", raw):
             return _e164(_digits(raw))
-        return low.lstrip("@")
+        return raw.lstrip("@")  # a whatsapp username is stored as it is spelled, like every other handle
     if channel in ("phone", "sms"):
         return _e164(_digits(raw))
     if channel == "imessage":
@@ -125,6 +125,13 @@ def canonical(channel, handle):
         if re.fullmatch(r"[+\d\s()\-]+", raw):
             return _e164(_digits(raw))
         return low.lstrip("@")
+    if channel in ID_ONLY_CHANNELS:
+        said = raw.lstrip("@")
+        if not re.fullmatch(DISCORD_ID, said):
+            raise ValueError(
+                f"{channel} is keyed by the account id, not the username: {said!r} can be changed by its owner "
+                "and would point at nobody after a rename, so give the numeric id")
+        return said
     if channel in CASE_INSENSITIVE_HANDLES:
         return low.lstrip("@")  # a username nobody can tell apart by case
     return raw.lstrip("@")  # an exact id: slack's U024BE7LH and line's U1234 are not lower case names
@@ -218,7 +225,10 @@ def link(cards, card_id, channel, handle):
     if channel not in channels():
         return cards, {"linked": False, "why": "no-such-lane", "detail": REFUSED["no-such-lane"],
                        "known": list(channels())}
-    want = canonical(channel, handle)
+    try:
+        want = canonical(channel, handle)
+    except ValueError as refused:
+        return cards, {"linked": False, "why": "handle-not-a-key", "detail": str(refused)}
     held = [c for c in owners_of(cards, channel, want) if c["id"] != card["id"]]
     if held:
         return cards, {"linked": False, "why": "silent-merge", "detail": REFUSED["silent-merge"],
@@ -239,8 +249,8 @@ def resolve(cards, channel, handle):
     try:
         held = owners_of(cards, channel, handle)
         by_number = [] if held else held_by_a_number(cards, channel, handle)
-    except ValueError:
-        return {"card": None, "why": "empty handle"}
+    except ValueError as refused:
+        return {"card": None, "why": "handle-not-a-key", "detail": str(refused)}
     found = held or by_number
     if not found:
         return {"card": None, "why": "stranger-card", "detail": REFUSED["stranger-card"]}
@@ -295,10 +305,15 @@ def merge(cards, keep_id, drop_id, confirm):
 # at a glance instead of a wall of channel names.
 EMAIL_FAMILY = ("email", "imessage")
 
-# telegram and whatsapp let two people hold the same username in different case, so folding it is safe and
-# helps. every other platform hands out an exact id - slack's U024BE7LH, line's U1234, a discord snowflake -
-# and folding one of those is how a card stops matching the thing it was linked to.
-CASE_INSENSITIVE_HANDLES = ("telegram", "whatsapp")
+# a handle is stored the way the platform spells it. folding case is a claim about the platform, and only a
+# number gets re-spelled here: slack's U024BE7LH, line's U1234 and a telegram username are all exact, and
+# lowercasing one of them is how a card stops matching the thing it was linked to.
+CASE_INSENSITIVE_HANDLES = ()
+
+# discord is the exception the other way round: a username can be changed by its owner, so storing one means
+# storing a pointer that will point at nobody after a rename. the account id is the key.
+ID_ONLY_CHANNELS = ("discord",)
+DISCORD_ID = r"\d{15,21}"
 
 
 def _stated(card):
@@ -322,7 +337,10 @@ def _identifiers(card):
                 if rail not in row["on"]:
                     row["on"].append(rail)
                 continue
-            said = canonical(rail, value)
+            try:
+                said = canonical(rail, value)
+            except ValueError:
+                said = str(value).strip()  # stored before the rule: shown as it is, and it will not match
             # the channel decides: an address on imessage or email is an address. an @ on a platform
             # channel is a username, and canonical already took the punctuation off it.
             if rail in EMAIL_FAMILY:
@@ -388,8 +406,10 @@ def attach(cards, card_id, handles):
         for value in ([values] if isinstance(values, str) else values):
             try:
                 want = canonical(channel, value)
-            except ValueError:
-                return cards, {"attached": False, "why": "empty handle", "channel": channel}
+            except ValueError as refused:
+                return cards, {"attached": False, "why": "handle-not-a-key", "channel": channel,
+                               "detail": str(refused),
+                               "means": "nothing was written: a handle that cannot be a key is not stored"}
             held = [c for c in owners_of(cards, channel, want) if c["id"] != card["id"]]
             if held:
                 return cards, {"attached": False, "why": "silent-merge", "detail": REFUSED["silent-merge"],
