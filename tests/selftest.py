@@ -3657,5 +3657,171 @@ class TestWhatsappCanSendAPictureAndAReaction(unittest.TestCase):
         self.assertIn("does not invent endpoints", said["why"])
 
 
+class TestACardIsOnePersonOnEveryRail(unittest.TestCase):
+    """the seam: a person writes on four apps and arrives as four strangers unless the handle is spelled one way."""
+
+    def setUp(self):
+        from comms.recognica import cards
+        self.cards = cards
+
+    def test_a_whatsapp_jid_that_is_a_number_is_the_number(self):
+        for said in ("15551234567@c.us", "15551234567@s.whatsapp.net", "+1 (555) 123-4567", "0015551234567"):
+            self.assertEqual(self.cards.canonical("whatsapp", said), "+15551234567", said)
+
+    def test_a_lid_a_group_and_a_newsletter_are_not_people_and_are_kept_whole(self):
+        for said in ("123456789@lid", "120363000000@g.us", "120363000000@broadcast", "120363@newsletter"):
+            self.assertEqual(self.cards.canonical("whatsapp", said), said)
+
+    def test_the_at_sign_is_punctuation_not_part_of_the_name(self):
+        self.assertEqual(self.cards.canonical("telegram", "@ada"), "ada")
+        self.assertEqual(self.cards.canonical("telegram", "ada"), "ada")
+        self.assertEqual(self.cards.canonical("signal", "@ada.42"), "ada.42")
+
+    def test_a_scheme_from_a_share_sheet_is_stripped(self):
+        self.assertEqual(self.cards.canonical("sms", "tel:+15551234567"), "+15551234567")
+        self.assertEqual(self.cards.canonical("email", "mailto:Ada@Example.com"), "ada@example.com")
+
+    def test_a_trailing_dot_from_a_bad_paste_does_not_make_a_second_address(self):
+        self.assertEqual(self.cards.canonical("email", "ada@example.com."), "ada@example.com")
+
+    def test_a_signal_uuid_is_never_re_spelled_as_a_number(self):
+        uuid = "a1b2c3d4-0000-1111-2222-333344445555"
+        self.assertEqual(self.cards.canonical("signal", uuid), uuid)
+
+    def test_a_number_on_one_rail_is_the_same_person_on_another(self):
+        cards = [self.cards.new("Ada", {"sms": ["+15551234567"]})]
+        for channel, said in (("whatsapp", "15551234567@c.us"), ("phone", "+1 555 123 4567"),
+                              ("imessage", "tel:+15551234567"), ("signal", "+15551234567")):
+            found = self.cards.resolve(cards, channel, said)
+            self.assertEqual(found.get("card"), "ada", f"{channel} {said} -> {found}")
+
+    def test_a_stranger_is_still_a_stranger_even_when_a_card_exists(self):
+        cards = [self.cards.new("Ada", {"sms": ["+15551234567"]})]
+        self.assertIsNone(self.cards.resolve(cards, "whatsapp", "15559999999@c.us")["card"])
+
+    def test_two_cards_claiming_one_handle_is_named_rather_than_picked(self):
+        cards = [{"id": "a", "name": "A", "handles": {"sms": ["+15551234567"]}},
+                 {"id": "b", "name": "B", "handles": {"sms": ["+15551234567"]}}]
+        said = self.cards.resolve(cards, "sms", "+15551234567")
+        self.assertIsNone(said["card"])
+        self.assertEqual(said["why"], "ambiguous-card")
+        self.assertEqual(said["held_by"], ["a", "b"])
+
+    def test_a_group_is_not_a_person(self):
+        self.assertEqual(self.cards.canonical("whatsapp", "120363@g.us"), "120363@g.us")
+
+    def test_two_people_with_one_name_are_two_cards(self):
+        cards = [self.cards.new("Sam")]
+        second = self.cards.new("Sam", cards=cards)
+        self.assertEqual([second["id"]], ["sam-2"])
+        cards.append(second)
+        third = self.cards.new("Sam", cards=cards)
+        self.assertEqual(third["id"], "sam-3")
+
+    def test_renaming_keeps_the_id_every_message_points_at(self):
+        cards = [self.cards.new("Sam", {"sms": ["+15551234567"]})]
+        cards, said = self.cards.rename(cards, "sam", "Samantha")
+        self.assertTrue(said["renamed"])
+        self.assertEqual(cards[0]["id"], "sam")
+        self.assertEqual(cards[0]["name"], "Samantha")
+        self.assertEqual(self.cards.resolve(cards, "sms", "+15551234567")["card"], "sam")
+
+    def test_the_digest_puts_a_whatsapp_arrival_in_the_same_order_as_the_texts(self):
+        cards = [self.cards.new("Ada", {"sms": ["+15551234567"]})]
+        events = [{"channel": "sms", "sender": "+15551234567", "body": "first", "at": 1},
+                  {"channel": "whatsapp", "sender": "15551234567@c.us", "body": "second", "at": 2}]
+        said = self.cards.digest(cards, "ada", events)
+        self.assertEqual([row["body"] for row in said["recent"]], ["second", "first"])
+        self.assertEqual(said["across"], ["sms", "whatsapp"])
+
+
+class TestAPictureArrivesWhileTheCallIsStillOpen(unittest.TestCase):
+    """the ordinary sentence: "I just sent you the screenshot", said out loud, mid-call."""
+
+    def setUp(self):
+        from comms import live, media
+        from comms.recognica import cards
+        self.live, self.media, self.cards = live, media, cards
+        self.book = [cards.new("Ada", {"sms": ["+15551234567"]}),
+                     cards.new("Sam", {"telegram": ["sam_t"]})]
+        self.session = live.begin(self.book, "sms", "+15551234567")
+        self.picture = {"id": "w1", "channel": "whatsapp", "sender": "15551234567@c.us", "body": "",
+                        "media": [media.part("photo", url="https://cdn.example.com/invoice.jpg",
+                                             mime="image/jpeg")]}
+
+    def test_the_person_on_the_call_is_recognised_from_another_app(self):
+        said = self.live.arrival(self.session, self.picture, self.book)
+        self.assertTrue(said["same_person"])
+        self.assertEqual(said["interrupt"], self.live.SAY_NOW)
+        self.assertFalse(said["queued"])
+
+    def test_the_picture_is_readable_and_the_line_says_so(self):
+        said = self.live.arrival(self.session, self.picture, self.book)
+        self.assertTrue(said["look"]["readable"])
+        self.assertEqual(said["look"]["count"], 1)
+        self.assertIn("whatsapp", said["say"])
+
+    def test_the_call_survives_the_arrival(self):
+        before = dict(self.session)
+        said = self.live.arrival(self.session, self.picture, self.book)
+        self.assertEqual(self.session, before)
+        self.assertEqual(said["session"], before)
+        self.assertEqual(said["call"], "untouched")
+
+    def test_somebody_else_writing_waits_instead_of_cutting_in(self):
+        said = self.live.arrival(self.session, {"id": "t1", "channel": "telegram", "sender": "sam_t",
+                                               "body": "hi"}, self.book)
+        self.assertFalse(said["same_person"])
+        self.assertTrue(said["queued"])
+        self.assertEqual(said["interrupt"], self.live.WAIT)
+
+    def test_a_stranger_with_no_card_at_all_still_waits(self):
+        said = self.live.arrival(self.session, {"id": "x", "channel": "telegram", "sender": "nobody",
+                                               "body": "hello"}, self.book)
+        self.assertTrue(said["queued"])
+
+    def test_a_picture_that_never_arrived_is_not_claimed_to_be_seen(self):
+        said = self.live.arrival(self.session, {"id": "w2", "channel": "whatsapp",
+                                               "sender": "15551234567@c.us",
+                                               "media": [{"kind": "photo", "error": "download failed"}]},
+                                 self.book)
+        self.assertFalse(said["look"]["readable"])
+        self.assertEqual(said["look"]["why"], "cannot-fetch")
+        self.assertNotIn("I can see", said["say"])
+
+    def test_a_message_with_no_media_says_nothing_came_through(self):
+        said = self.live.arrival(self.session, {"id": "w3", "channel": "whatsapp",
+                                               "sender": "15551234567@c.us"}, self.book)
+        self.assertEqual(said["look"]["why"], "nothing-arrived")
+        self.assertIn("nothing came through", said["say"])
+
+    def test_the_acknowledgement_is_spoken_on_the_call_and_sent_nowhere(self):
+        said = self.live.acknowledge(self.session, "got it, the invoice", self.picture)
+        self.assertTrue(said["ok"])
+        self.assertEqual(said["rail"], "call")
+        self.assertNotIn("url", said)
+        self.assertEqual(said["about"], ("w1", "whatsapp"))
+
+    def test_a_closed_call_has_nothing_to_say_it_on(self):
+        closed = dict(self.session, call="closed")
+        self.assertFalse(self.live.acknowledge(closed, "hi")["ok"])
+
+    def test_no_call_means_an_ordinary_message(self):
+        said = self.live.arrival(dict(self.session, call="closed"), self.picture, self.book)
+        self.assertEqual(said["interrupt"], self.live.READ_LATER)
+        self.assertFalse(said["queued"])
+
+    def test_an_unknown_caller_still_gets_a_session_and_a_reason(self):
+        said = self.live.begin(self.book, "sms", "+15559999999")
+        self.assertIsNone(said["person"])
+        self.assertEqual(said["why_no_card"], "stranger-card")
+
+    def test_two_strangers_with_one_number_are_the_same_stranger(self):
+        session = self.live.begin(self.book, "sms", "+15559999999")
+        said = self.live.arrival(session, {"id": "w4", "channel": "whatsapp",
+                                          "sender": "15559999999@c.us"}, self.book)
+        self.assertTrue(said["same_person"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

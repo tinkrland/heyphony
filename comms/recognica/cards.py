@@ -34,7 +34,20 @@ import time
 # the number's own rails. every carrier is a channel as well, and that list comes from the tree rather than
 # from a tuple here: this was nine names typed once, so a handle on line or viber linked and then never
 # matched in the digest, which is the worst shape of wrong because nothing said so.
-NUMBER_RAILS = ("phone", "sms")
+#
+# the family is the channels where a handle can BE a phone number. a number is the same person wherever it
+# arrives, so these share one namespace: somebody texts from a number and then writes on whatsapp from the
+# same number, and the card has to be one card. telegram's numeric chat ids and line's user ids are numbers
+# too, which is exactly why they are not here: a chat id is a chat, not a telephone.
+NUMBER_FAMILY = ("phone", "sms", "whatsapp", "imessage", "signal")
+NUMBER_RAILS = NUMBER_FAMILY
+
+# a whatsapp id is a number with a domain glued on, except when it is a lid, a group, a broadcast list or a
+# channel. the first is the same person, the rest are not people at all, and guessing would merge a group
+# into somebody's card.
+WHATSAPP_NUMBER_DOMAINS = ("@c.us", "@s.whatsapp.net", "@s.whatsapp.net", "@wa.me")
+WHATSAPP_NOT_A_PERSON = ("@g.us", "@broadcast", "@newsletter", "@lid")
+SCHEMES = ("tel:", "mailto:", "sip:", "sips:", "whatsapp:", "sms:")
 
 
 @functools.lru_cache(maxsize=1)
@@ -55,21 +68,75 @@ def _digits(handle):
     return re.sub(r"[^\d+]", "", str(handle))
 
 
+def _e164(digits):
+    """one number, one spelling: no spaces, no dashes, no 00, and a plus that means what it says."""
+    said = str(digits or "").strip()
+    if said.startswith("00"):
+        said = "+" + said[2:]
+    if not said.startswith("+"):
+        said = "+" + said
+    return said
+
+
+def _strip_scheme(raw):
+    low = raw.lower()
+    for scheme in SCHEMES:
+        if low.startswith(scheme):
+            return raw[len(scheme):].strip()
+    return raw
+
+
 def canonical(channel, handle):
-    """the same person writes their number four ways; one of them has to win."""
-    raw = str(handle or "").strip()
+    """the same person writes their number four ways; one of them has to win.
+
+    this is the seam the whole card rests on, so it is the one place that knows the shapes people arrive
+    in: a number typed with spaces, the same number with 00 instead of +, a whatsapp jid that is a number
+    with a domain on the end, a telegram or whatsapp username with the @ still on it, an address with a
+    trailing dot from a bad paste, and tel:/mailto: from a phone's share sheet.
+    """
+    raw = _strip_scheme(str(handle or "").strip())
     if not raw:
         raise ValueError("empty handle")
     if channel == "email":
-        return raw.lower()
+        return raw.lower().rstrip(".")
+    low = raw.lower()
+    if channel == "whatsapp":
+        for domain in WHATSAPP_NOT_A_PERSON:
+            if low.endswith(domain):
+                return raw  # a lid or a room: kept whole, because it is not a telephone
+        for domain in WHATSAPP_NUMBER_DOMAINS:
+            if low.endswith(domain):
+                user = raw[: -len(domain)]
+                if re.fullmatch(r"[\d\s+()\-]+", user):
+                    return _e164(_digits(user))
+                return user.lower()  # a username on whatsapp, not a number
+        if re.fullmatch(r"[\d\s+()\-]+", raw):
+            return _e164(_digits(raw))
+        return low.lstrip("@")
     if channel in ("phone", "sms"):
-        digits = _digits(raw)
-        if digits.startswith("00"):
-            digits = "+" + digits[2:]
-        return digits if digits.startswith("+") else "+" + digits
+        return _e164(_digits(raw))
     if channel == "imessage":
-        return raw.lower() if "@" in raw else _digits(raw)
-    return raw  # platform ids are exact, and a guessed normalisation loses people
+        return raw.lower().rstrip(".") if "@" in raw else _e164(_digits(raw))
+    if channel == "signal":
+        # signal has three shapes and they must not be confused: a uuid (never re-spelled as a number),
+        # a number (a telephone), and a username like ada.42, which is neither and keeps its own spelling
+        if re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", raw):
+            return raw.lower()
+        if re.fullmatch(r"[+\d\s()\-]+", raw):
+            return _e164(_digits(raw))
+        return low.lstrip("@")
+    return low.lstrip("@")  # platform ids are exact, but the @ is punctuation
+
+
+def number_of(channel, handle):
+    """the telephone number this handle is, or None. only the number family has one."""
+    if channel not in NUMBER_FAMILY:
+        return None
+    try:
+        said = canonical(channel, handle)
+    except ValueError:
+        return None
+    return said if re.fullmatch(r"\+\d{6,15}", said) else None
 
 
 def _slug(name):
@@ -82,9 +149,22 @@ ROLE_OWNER = "owner"
 ROLE_CONTACT = "contact"
 
 
-def new(name, handles=None, note="", now=None, kind=KIND_HUMAN, role=ROLE_CONTACT):
+def unique_id(cards, name):
+    """two people called sam are two people. the id is the identity, so a collision gets a number rather
+    than silently overwriting the first card's file."""
+    base = _slug(name)
+    taken = {card.get("id") for card in (cards or [])}
+    if base not in taken:
+        return base
+    n = 2
+    while f"{base}-{n}" in taken:
+        n += 1
+    return f"{base}-{n}"
+
+
+def new(name, handles=None, note="", now=None, kind=KIND_HUMAN, role=ROLE_CONTACT, cards=None):
     """a new card is a contact, not the owner. whoever the agent serves is named, never inferred."""
-    card = {"id": _slug(name), "name": str(name).strip(), "handles": {}, "note": note,
+    card = {"id": unique_id(cards, name), "name": str(name).strip(), "handles": {}, "note": note,
             "kind": kind, "role": role if kind == KIND_HUMAN else None,
             "created_at": now if now is not None else int(time.time())}
     for channel, values in (handles or {}).items():
@@ -96,13 +176,35 @@ def new(name, handles=None, note="", now=None, kind=KIND_HUMAN, role=ROLE_CONTAC
     return card
 
 
+def _holds(card, channel, want):
+    return want in card.get("handles", {}).get(channel, [])
+
+
+def owners_of(cards, channel, handle):
+    """every card that already holds this handle. a list, because two cards holding one handle is a fault
+    worth naming rather than a race the first match wins."""
+    want = canonical(channel, handle)
+    return [card for card in cards if _holds(card, channel, want)]
+
+
 def owner_of(cards, channel, handle):
     """which card already holds this handle, if any. the merge check reads this."""
-    want = canonical(channel, handle)
+    held = owners_of(cards, channel, handle)
+    return held[0] if held else None
+
+
+def held_by_a_number(cards, channel, handle):
+    """the same telephone number on any other rail, which is the same person writing from another app."""
+    number = number_of(channel, handle)
+    if number is None:
+        return []
+    found = []
     for card in cards:
-        if want in card.get("handles", {}).get(channel, []):
-            return card
-    return None
+        for rail in NUMBER_FAMILY:
+            if any(number_of(rail, value) == number for value in card.get("handles", {}).get(rail, [])):
+                found.append(card)
+                break
+    return found
 
 
 def link(cards, card_id, channel, handle):
@@ -115,25 +217,57 @@ def link(cards, card_id, channel, handle):
         return cards, {"linked": False, "why": "no-such-lane", "detail": REFUSED["no-such-lane"],
                        "known": list(channels())}
     want = canonical(channel, handle)
-    held = owner_of(cards, channel, want)
-    if held is not None:
-        if held["id"] == card["id"]:
-            return cards, {"linked": True, "already": True, "card": card["id"]}
+    held = [c for c in owners_of(cards, channel, want) if c["id"] != card["id"]]
+    if held:
         return cards, {"linked": False, "why": "silent-merge", "detail": REFUSED["silent-merge"],
-                       "held_by": held["id"], "how": f"comms card --merge {card['id']} {held['name']}"}
+                       "held_by": held[0]["id"], "also_held_by": [c["id"] for c in held[1:]],
+                       "how": f"comms card --merge {card['id']} {held[0]['name']}"}
     card.setdefault("handles", {}).setdefault(channel, []).append(want)
     return cards, {"linked": True, "card": card["id"], "handle": want}
 
 
 def resolve(cards, channel, handle):
-    """the whole point: any lane, one person. an unknown sender resolves to nothing, out loud."""
+    """the whole point: any lane, one person. an unknown sender resolves to nothing, out loud.
+
+    the lookup runs twice on purpose. first the handle on the channel it arrived on, because a username is
+    exact. then, when that misses and the handle is a number, the same number on every rail in the family,
+    because somebody who texts from a number and then writes on whatsapp from it is one person and the card
+    should not need both handles typed in before it agrees.
+    """
     try:
-        card = owner_of(cards, channel, handle)
+        held = owners_of(cards, channel, handle)
+        by_number = [] if held else held_by_a_number(cards, channel, handle)
     except ValueError:
         return {"card": None, "why": "empty handle"}
-    if card is None:
+    found = held or by_number
+    if not found:
         return {"card": None, "why": "stranger-card", "detail": REFUSED["stranger-card"]}
-    return {"card": card["id"], "name": card["name"], "channels": sorted(card.get("handles", {}))}
+    if len({card["id"] for card in found}) > 1:
+        return {"card": None, "why": "ambiguous-card",
+                "detail": "two cards claim this handle, so nothing is picked and nothing is linked",
+                "held_by": sorted({card["id"] for card in found}),
+                "how": "merge them by name, or fix whichever card is wrong"}
+    card = found[0]
+    said = {"card": card["id"], "name": card["name"], "channels": sorted(card.get("handles", {}))}
+    if by_number:
+        said["met_on"] = channel
+        said["because"] = ("this number is on the card already, so the same person writing from another "
+                           "app is the same person")
+    return said
+
+
+def rename(cards, card_id, name):
+    """the name is a label and the id is the identity, so renaming never moves a card to a new file."""
+    card = next((c for c in cards if c["id"] == card_id), None)
+    if card is None:
+        return cards, {"renamed": False, "why": f"no card {card_id!r}"}
+    said = str(name or "").strip()
+    if not said:
+        return cards, {"renamed": False, "why": "a card needs a name"}
+    was = card["name"]
+    card["name"] = said
+    return cards, {"renamed": True, "card": card_id, "was": was, "now": said,
+                   "means": "the id did not change, because the id is what every stored message points at"}
 
 
 def merge(cards, keep_id, drop_id, confirm):
@@ -176,8 +310,10 @@ def digest(cards, card_id, events, limit=12, preview=88):
         sender = event.get("sender", "")
         thread = event.get("thread", "")
         possibles = set(handles.get(channel, []))
-        if channel in ("phone", "sms"):
-            possibles |= set(handles.get("phone", [])) | set(handles.get("sms", []))
+        if channel in NUMBER_FAMILY:
+            # one number, every rail it can arrive on: the digest is the paste somebody would do by hand
+            for rail in NUMBER_FAMILY:
+                possibles |= set(handles.get(rail, []))
         try:
             hit = canonical(channel, sender) in possibles if channel in known and sender else False
         except ValueError:

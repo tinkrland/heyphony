@@ -267,6 +267,20 @@ the list of channels is the tree's list plus the number's rails, so a lane is li
 
 the contact book underneath it is `comms/recognica/`, and it keeps three shelves rather than one list, because an owner, a person and another agent are not the same kind of entry: see [comms/recognica/readme.md](comms/recognica/readme.md), with the shelves at `comms/recognica/humans/owner/`, `comms/recognica/humans/people/` and `comms/recognica/agents/`.
 
+### the same person, whichever app they pick up
+
+a card is only as good as the seam that reads a handle, and that seam is where people actually arrive: a whatsapp id is a telephone number with a domain glued on (`15551234567@c.us`, `@s.whatsapp.net`), the same number turns up as `00` instead of `+`, a share sheet hands over `tel:` and `mailto:`, a telegram handle keeps its `@`, an address picks up a trailing dot from a bad paste, and a signal contact is sometimes a uuid, sometimes a number and sometimes a username. `canonical()` knows those shapes, so one number is one person on sms, phone, whatsapp, imessage and signal.
+
+three things it will not do, because each one invents a person: it does not read a `@lid`, a group, a broadcast list or a channel as a number (they are kept whole, and a room is not somebody), it does not pick a card when two cards claim one handle (it names both and links nothing), and it does not let a rename move a card to a new file, because the id is what every stored message points at while the name is only a label. two people called sam are `sam` and `sam-2`.
+
+### a picture that arrives mid-call
+
+the sentence this exists for is ordinary: you are on a call, the person says "this is hard to explain, I just sent you the screenshot on whatsapp", and a good answer is "got it, the invoice" without the call stopping. `comms/live.py` is that rule and nothing more. `begin()` opens a session with the person and the call state, `arrival()` decides what an incoming envelope means while the call is connected, and `acknowledge()` returns the line to say.
+
+the person on the call outranks the queue: an arrival from them is `say-it-now` because they are the one waiting, and an arrival from anybody else is `wait`, because a call is one conversation and switching mid-sentence is how a call gets dropped. `arrival()` is pure, so it cannot hang up, hold or send, and every path returns `call: untouched` and the session it was given, which is the assertion the suite makes on each one.
+
+and it will not pretend to have looked. "I sent you the picture" is a claim about their phone, not a fact about the inbox: the message may carry no media, or a media entry whose url this host cannot fetch. a part with no url and no id is a kind and nothing else, so `look()` answers `nothing-arrived` or `cannot-fetch` and the sentence to say changes with it. claiming to have seen a picture that never arrived is the worst outcome available here, worse than "one second, it has not come through".
+
 ## the ack cannot carry the answer
 
 kakaotalk wants `2xx` inside one second and reads nothing after it, and its callback token dies five minutes
