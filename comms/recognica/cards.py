@@ -125,7 +125,9 @@ def canonical(channel, handle):
         if re.fullmatch(r"[+\d\s()\-]+", raw):
             return _e164(_digits(raw))
         return low.lstrip("@")
-    return low.lstrip("@")  # platform ids are exact, but the @ is punctuation
+    if channel in CASE_INSENSITIVE_HANDLES:
+        return low.lstrip("@")  # a username nobody can tell apart by case
+    return raw.lstrip("@")  # an exact id: slack's U024BE7LH and line's U1234 are not lower case names
 
 
 def number_of(channel, handle):
@@ -285,6 +287,123 @@ def merge(cards, keep_id, drop_id, confirm):
                 keep["handles"][channel].append(value)
     keep["note"] = " / ".join(x for x in (keep.get("note", ""), drop.get("note", "")) if x)
     return [c for c in cards if c["id"] != drop["id"]], {"merged": True, "into": keep["id"], "dropped": drop["id"]}
+
+
+# a person is not a list of handles, it is a few things they are reachable at, and the three kinds behave
+# differently. a number is the same number on five rails, an address is the same address on two, and a
+# platform handle is exact and belongs to one app. grouping them this way is what makes a card readable
+# at a glance instead of a wall of channel names.
+EMAIL_FAMILY = ("email", "imessage")
+
+# telegram and whatsapp let two people hold the same username in different case, so folding it is safe and
+# helps. every other platform hands out an exact id - slack's U024BE7LH, line's U1234, a discord snowflake -
+# and folding one of those is how a card stops matching the thing it was linked to.
+CASE_INSENSITIVE_HANDLES = ("telegram", "whatsapp")
+
+
+def _stated(card):
+    """the handles somebody actually typed onto the card, by channel."""
+    return {channel: list(values) for channel, values in (card.get("handles") or {}).items() if values}
+
+
+def _identifiers(card):
+    """the card's handles, sorted into the three shapes a person has.
+
+    one pass, because a channel does not decide the shape: a signal contact can be a number or a username,
+    a whatsapp contact can be a jid or a username, and an imessage contact can be an address or a number.
+    so each stored value is classified by what it is, not by where it was typed.
+    """
+    numbers, emails, handles = {}, {}, {}
+    for rail, values in _stated(card).items():
+        for value in values:
+            number = number_of(rail, value)
+            if number:
+                row = numbers.setdefault(number, {"number": number, "on": [], "could_reach": []})
+                if rail not in row["on"]:
+                    row["on"].append(rail)
+                continue
+            said = canonical(rail, value)
+            # the channel decides: an address on imessage or email is an address. an @ on a platform
+            # channel is a username, and canonical already took the punctuation off it.
+            if rail in EMAIL_FAMILY:
+                address = canonical("email", said)
+                row = emails.setdefault(address, {"address": address, "on": [], "could_reach": []})
+                if rail not in row["on"]:
+                    row["on"].append(rail)
+                continue
+            handles.setdefault(rail, [])
+            if said not in handles[rail]:
+                handles[rail].append(said)
+    for row in list(numbers.values()) + list(emails.values()):
+        row["on"].sort()
+    for row in numbers.values():
+        # whatsapp, imessage and signal verify by number, so a number is reachable there as a capability.
+        # it is not an account anybody has seen, and claiming one would be inventing a presence.
+        row["could_reach"] = [rail for rail in NUMBER_FAMILY if rail not in row["on"]]
+    for row in emails.values():
+        row["could_reach"] = [rail for rail in EMAIL_FAMILY if rail not in row["on"]]
+    return ([numbers[key] for key in sorted(numbers)], [emails[key] for key in sorted(emails)],
+            {rail: sorted(values) for rail, values in sorted(handles.items())})
+
+
+def person(cards, card_id, events=None, limit=12):
+    """the card as a person: what they are reachable at, and what was already said, whichever app it came on.
+
+    this is the answer to "who is this" that a surface needs before it says anything. the three groups are
+    the three shapes a person has (numbers, addresses, exact handles), the rails each one is stored on are
+    kept apart from the rails it could be reached on, and the context is the note plus the last exchange
+    across every surface, so picking the thread up somewhere else does not start the conversation again.
+    """
+    card = next((c for c in cards if c["id"] == card_id), None)
+    if card is None:
+        return {"card": None, "why": f"no card {card_id!r}"}
+    said = {"card": card["id"], "name": card.get("name"), "kind": card.get("kind"),
+            "role": card.get("role"), "note": card.get("note") or "",
+            "numbers": _identifiers(card)[0], "emails": _identifiers(card)[1],
+            "handles": _identifiers(card)[2],
+            "surfaces": sorted(_stated(card)),
+            "means": ("one person, whatever they are reachable at: the rails under `on` are stored, the "
+                      "ones under `could_reach` are where that number or address can hold an account")}
+    if events is not None:
+        said["context"] = digest(cards, card_id, events, limit=limit)
+    return said
+
+
+def attach(cards, card_id, handles):
+    """link several handles at once, or none of them.
+
+    half a person is worse than an unlinked one: a card that took the email and refused the number looks
+    complete and quietly is not, and the next arrival from the number opens a second stranger. so the whole
+    batch is checked against the book first, and one conflict means nothing is written.
+    """
+    card = next((c for c in cards if c["id"] == card_id), None)
+    if card is None:
+        return cards, {"attached": False, "why": f"no card {card_id!r}"}
+    pairs = []
+    for channel, values in (handles or {}).items():
+        channel = str(channel).strip().lower()
+        if channel not in channels():
+            return cards, {"attached": False, "why": "no-such-lane", "detail": REFUSED["no-such-lane"],
+                           "channel": channel, "known": list(channels())}
+        for value in ([values] if isinstance(values, str) else values):
+            try:
+                want = canonical(channel, value)
+            except ValueError:
+                return cards, {"attached": False, "why": "empty handle", "channel": channel}
+            held = [c for c in owners_of(cards, channel, want) if c["id"] != card["id"]]
+            if held:
+                return cards, {"attached": False, "why": "silent-merge", "detail": REFUSED["silent-merge"],
+                               "channel": channel, "handle": want, "held_by": held[0]["id"],
+                               "how": f"comms card --merge {card['id']} {held[0]['name']}",
+                               "means": "nothing was written: a half-linked person reads as a whole one"}
+            pairs.append((channel, want))
+    added = []
+    for channel, want in pairs:
+        if want not in card.setdefault("handles", {}).setdefault(channel, []):
+            card["handles"][channel].append(want)
+            added.append({"channel": channel, "handle": want})
+    return cards, {"attached": True, "card": card["id"], "added": added,
+                   "already": len(pairs) - len(added)}
 
 
 def _when(event):

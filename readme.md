@@ -273,6 +273,16 @@ a card is only as good as the seam that reads a handle, and that seam is where p
 
 three things it will not do, because each one invents a person: it does not read a `@lid`, a group, a broadcast list or a channel as a number (they are kept whole, and a room is not somebody), it does not pick a card when two cards claim one handle (it names both and links nothing), and it does not let a rename move a card to a new file, because the id is what every stored message points at while the name is only a label. two people called sam are `sam` and `sam-2`.
 
+### the card is the person, not a list of channels
+
+a card holds what a person is reachable at, and the three shapes behave differently, so `person()` groups them instead of printing channel names: numbers (one row per number, however many rails it is stored on), addresses (one row per address), and exact handles (by app). the rails a number is *stored* on sit apart from the rails it *could reach*, because whatsapp, imessage and signal verify by number, so a number is reachable there as a capability and never as an account anybody has seen.
+
+that distinction is the difference between a card and a guess. `on: [phone, whatsapp]` means somebody typed both, and `could_reach: [sms, imessage, signal]` means those rails would take that number if the person uses them. a card that said "whatsapp: yes" about a number nobody has written from would be inventing a presence.
+
+two smaller rules keep it exact: only telegram and whatsapp fold a username's case, because slack's `U024BE7LH` and line's `U1234` are ids that stop matching when they are lowercased; and `attach()` links a batch of handles or none of them, since a card that took the email and refused the number looks complete and quietly opens a second stranger at the next text.
+
+`person(cards, id, events=...)` also carries the context over: the note, plus the last exchange across every surface in one order, which is what a different surface needs before it says anything. picking the thread up in a new app should not restart the conversation.
+
 ### a picture that arrives mid-call
 
 the sentence this exists for is ordinary: you are on a call, the person says "this is hard to explain, I just sent you the screenshot on whatsapp", and a good answer is "got it, the invoice" without the call stopping. `comms/live.py` is that rule and nothing more. `begin()` opens a session with the person and the call state, `arrival()` decides what an incoming envelope means while the call is connected, and `acknowledge()` returns the line to say.

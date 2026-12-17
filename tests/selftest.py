@@ -3823,5 +3823,91 @@ class TestAPictureArrivesWhileTheCallIsStillOpen(unittest.TestCase):
         self.assertTrue(said["same_person"])
 
 
+class TestTheCardIsThePersonEverywhere(unittest.TestCase):
+    """a person is not a list of channels: a few numbers, a few addresses, a few exact ids, and what was said."""
+
+    def setUp(self):
+        from comms.recognica import cards
+        self.cards = cards
+        self.book = [cards.new("Ada", {
+            "phone": ["+1 (555) 123-4567"], "whatsapp": ["15551234567@c.us"],
+            "email": ["Ada@Example.com"], "imessage": ["ada@icloud.com"],
+            "signal": ["ada.42"], "slack": ["U024BE7LH"], "line": ["U1234"]})]
+
+    def test_one_number_is_one_row_however_many_rails_it_is_stored_on(self):
+        numbers = self.cards.person(self.book, "ada")["numbers"]
+        self.assertEqual(len(numbers), 1)
+        self.assertEqual(numbers[0]["number"], "+15551234567")
+        self.assertEqual(numbers[0]["on"], ["phone", "whatsapp"])
+
+    def test_the_rails_it_could_reach_are_named_as_a_capability_not_as_an_account(self):
+        row = self.cards.person(self.book, "ada")["numbers"][0]
+        self.assertEqual(row["could_reach"], ["sms", "imessage", "signal"])
+        self.assertNotIn("sms", row["on"])
+
+    def test_an_icloud_address_is_one_address_on_imessage_and_could_be_email(self):
+        emails = {row["address"]: row for row in self.cards.person(self.book, "ada")["emails"]}
+        self.assertEqual(emails["ada@example.com"]["on"], ["email"])
+        self.assertEqual(emails["ada@example.com"]["could_reach"], ["imessage"])
+        self.assertEqual(emails["ada@icloud.com"]["on"], ["imessage"])
+
+    def test_a_signal_username_is_a_handle_and_a_signal_number_would_be_a_number(self):
+        book = [self.cards.new("Bo", {"signal": ["ada.42", "+15550000001"]})]
+        said = self.cards.person(book, "bo")
+        self.assertEqual(said["handles"], {"signal": ["ada.42"]})
+        self.assertEqual([row["number"] for row in said["numbers"]], ["+15550000001"])
+
+    def test_an_exact_id_keeps_its_case_because_folding_it_stops_it_matching(self):
+        said = self.cards.person(self.book, "ada")["handles"]
+        self.assertEqual(said["slack"], ["U024BE7LH"])
+        self.assertEqual(said["line"], ["U1234"])
+
+    def test_a_username_that_ignores_case_is_folded(self):
+        self.assertEqual(self.cards.canonical("telegram", "@Ada"), "ada")
+        self.assertEqual(self.cards.canonical("slack", "U024BE7LH"), "U024BE7LH")
+
+    def test_the_context_carries_the_last_exchange_across_every_surface(self):
+        events = [{"channel": "sms", "sender": "+15551234567", "body": "by text", "at": 1},
+                  {"channel": "whatsapp", "sender": "15551234567@c.us", "body": "by whatsapp", "at": 3},
+                  {"channel": "email", "sender": "ada@example.com", "body": "by email", "at": 2}]
+        said = self.cards.person(self.book, "ada", events=events)
+        self.assertEqual([row["body"] for row in said["context"]["recent"]],
+                         ["by whatsapp", "by email", "by text"])
+        self.assertEqual(said["context"]["across"], ["email", "sms", "whatsapp"])
+
+    def test_the_surfaces_are_what_the_card_holds_and_nothing_more(self):
+        self.assertEqual(self.cards.person(self.book, "ada")["surfaces"],
+                         ["email", "imessage", "line", "phone", "signal", "slack", "whatsapp"])
+
+    def test_an_unknown_card_says_so_rather_than_returning_an_empty_person(self):
+        self.assertIsNone(self.cards.person(self.book, "nobody")["card"])
+
+    def test_a_batch_of_handles_lands_together(self):
+        book, said = self.cards.attach(self.book, "ada", {"telegram": ["@ada"], "discord": ["123456789012345678"]})
+        self.assertTrue(said["attached"])
+        self.assertEqual([row["channel"] for row in said["added"]], ["telegram", "discord"])
+        self.assertEqual(self.cards.person(book, "ada")["handles"]["telegram"], ["ada"])
+
+    def test_one_conflict_in_the_batch_writes_none_of_it(self):
+        book = self.book + [self.cards.new("Bo", {"telegram": ["ada"]})]
+        book, said = self.cards.attach(book, "ada", {"discord": ["1"], "telegram": ["@ada"]})
+        self.assertFalse(said["attached"])
+        self.assertEqual(said["held_by"], "bo")
+        self.assertNotIn("discord", self.cards.person(book, "ada")["handles"])
+
+    def test_a_batch_on_a_lane_that_does_not_exist_is_refused_by_name(self):
+        book, said = self.cards.attach(self.book, "ada", {"telegrm": ["ada"]})
+        self.assertFalse(said["attached"])
+        self.assertEqual(said["why"], "no-such-lane")
+        self.assertEqual(said["channel"], "telegrm")
+        self.assertIn("telegram", said["known"])
+
+    def test_attaching_the_same_handle_twice_is_already_not_an_error(self):
+        book, said = self.cards.attach(self.book, "ada", {"phone": ["+1 555 123 4567"]})
+        self.assertTrue(said["attached"])
+        self.assertEqual(said["added"], [])
+        self.assertEqual(said["already"], 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
