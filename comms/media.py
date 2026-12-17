@@ -32,6 +32,37 @@ REFUSED = {
 }
 
 
+PRIVATE_HOSTS = (".local", ".internal", ".localhost", ".home", ".lan", ".test")
+
+
+def fetchable(url, who="the carrier"):
+    """a url the carrier opens from its own network, so a host that only resolves inside this box is not one.
+
+    every carrier that takes an image by url takes it by *fetching* it: kakao scrapes the page, telegram downloads
+    the photo, line and viber pull it, waha hands the url to whatsapp web. so the url has to be reachable from
+    outside, and a link to localhost is a bubble that arrives empty rather than an error anybody sees.
+    """
+    said = str(url or "").strip()
+    if not said:
+        return False, "no image url"
+    if not said.lower().startswith(("http://", "https://")):
+        return False, (f"an image url has to be http or https: {who} fetches it, so data: and file: are not "
+                       "urls it can open")
+    rest = said.split("://", 1)[1]
+    host = rest.split("/", 1)[0].split("@")[-1].split(":")[0].lower()
+    if not host or "." not in host:
+        return False, f"\"{host or said}\" is not a public host name: {who} fetches the image from its own network"
+    if host.startswith(PRIVATE_HOSTS) or host.endswith(PRIVATE_HOSTS):
+        return False, (f"\"{host}\" is this box or a private network: {who} fetches the image from its own network, "
+                       "so it needs a host the public internet can reach")
+    if host.replace(".", "").isdigit():
+        parts = host.split(".")
+        if parts[0] in ("10", "127", "192", "169") or (parts[0] == "172" and parts[1].isdigit()
+                                                       and 16 <= int(parts[1]) <= 31):
+            return False, f"\"{host}\" is a private network address: {who} fetches the image from its own network"
+    return True, "ok"
+
+
 def part(kind, url=None, mime=None, name=None, size=None, id=None, auth=None):
     """one part, all keys present, so a reader never has to ask whether a field exists."""
     said = str(kind or "").strip().lower()

@@ -23,7 +23,7 @@ import json
 import os
 import time
 
-from comms import envelope
+from comms import envelope, media
 
 CALLBACK = "https://kapi.kakao.com/v1/bot/callback"
 
@@ -32,7 +32,6 @@ CALLBACK = "https://kapi.kakao.com/v1/bot/callback"
 # altText holds 50. a template carries at most three outputs.
 BUBBLES = ("simpleText", "simpleImage", "textCard", "basicCard", "commerceCard", "listCard", "itemCard", "carousel")
 TEXT_MAX, TEXT_SHOWN, ALT_MAX, OUTPUTS_MAX = 1000, 500, 50, 3
-PRIVATE_HOSTS = ("localhost", "127.", "0.0.0.0", "10.", "192.168.", "169.254.", "::1", ".local", ".internal")
 DISPATCH = 0
 CALLBACK_TTL = 300
 HEADER = "X-Kakao-Webhook-Secret"
@@ -157,22 +156,8 @@ def handle(raw_body, headers, env=None, now=None):
 
 
 def scrapable(url):
-    """kakao fetches the image from its own network, so a url that only resolves inside this box is not a url."""
-    said = str(url or "").strip()
-    if not said:
-        return False, "no image url"
-    if not said.lower().startswith(("http://", "https://")):
-        return False, "an image url has to be http or https: kakao fetches it, so data: and file: are not urls it can open"
-    rest = said.split("://", 1)[1]
-    host = rest.split("/", 1)[0].split("@")[-1].split(":")[0].lower()
-    if not host or "." not in host:
-        return False, f"\"{host or said}\" is not a public host name: kakao scrapes the image from its own network"
-    if host.startswith(PRIVATE_HOSTS) or host.endswith(PRIVATE_HOSTS):
-        return False, (f"\"{host}\" is this box or a private network: kakao scrapes the image from its own network, "
-                       "so it needs a host the public internet can reach")
-    if host.split(".")[0] == "172" and host.split(".")[1].isdigit() and 16 <= int(host.split(".")[1]) <= 31:
-        return False, f"\"{host}\" is a private network address: kakao scrapes the image from its own network"
-    return True, "ok"
+    """kakao fetches the image from its own network, so the rule is the shared one with kakao's name on it."""
+    return media.fetchable(url, who="kakao")
 
 
 def reply_plan(text, callback_token, event_at=None, now=None, image_url=None, alt_text=None, env=None):

@@ -3538,5 +3538,56 @@ class TestSignalShapesItsOwnStream(unittest.TestCase):
         self.assertIn("signal", said.split(");")[0], "signal is wired now, and the count names it")
 
 
+class TestAnImageUrlIsOneTheCarrierCanOpen(unittest.TestCase):
+    """every carrier that takes a picture by url fetches it from its own network, so a private host is a silent blank."""
+
+    def setUp(self):
+        from comms import media
+        self.media = media
+
+    def test_a_public_https_url_is_fetchable(self):
+        for url in ("https://cdn.example.com/a.jpg", "http://example.com/a.png",
+                    "https://user:pw@example.com/a.jpg", "https://example.com:8443/a.jpg"):
+            ok, why = self.media.fetchable(url)
+            self.assertTrue(ok, f"{url}: {why}")
+
+    def test_schemes_a_carrier_cannot_open_are_refused_by_name(self):
+        for url in ("data:image/png;base64,AAAA", "file:///tmp/a.jpg", "ftp://example.com/a.jpg", ""):
+            ok, why = self.media.fetchable(url)
+            self.assertFalse(ok, url)
+            self.assertTrue(why)
+
+    def test_a_private_host_is_refused_even_when_it_looks_like_a_url(self):
+        for host in ("localhost", "127.0.0.1", "10.1.2.3", "192.168.1.5", "172.16.0.9", "172.31.255.1",
+                     "169.254.1.1", "box.local", "svc.internal", "printer"):
+            ok, why = self.media.fetchable(f"https://{host}/a.jpg")
+            self.assertFalse(ok, f"{host} should not be fetchable")
+            self.assertIn("network", why.lower())
+
+    def test_the_userinfo_trick_does_not_smuggle_a_private_host(self):
+        ok, why = self.media.fetchable("https://example.com@127.0.0.1/a.jpg")
+        self.assertFalse(ok)
+        self.assertIn("127.0.0.1", why)
+
+    def test_172_outside_the_private_range_is_public(self):
+        for host in ("172.15.0.1", "172.32.0.1"):
+            ok, why = self.media.fetchable(f"https://{host}/a.jpg")
+            self.assertTrue(ok, f"{host}: {why}")
+
+    def test_the_who_lands_in_the_refusal_so_the_sender_knows_who_fetches(self):
+        ok, why = self.media.fetchable("https://localhost/a.jpg", who="viber")
+        self.assertFalse(ok)
+        self.assertIn("viber", why)
+
+    def test_kakaos_rule_is_the_shared_one(self):
+        from comms import registry
+        kakao = registry._load("kakaotalk")
+        for url in ("https://example.com/a.jpg", "https://localhost/a.jpg"):
+            self.assertEqual(kakao.scrapable(url)[0], self.media.fetchable(url, who="kakao")[0])
+        ok, why = kakao.scrapable("https://localhost/a.jpg")
+        self.assertFalse(ok)
+        self.assertIn("kakao", why)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
