@@ -3251,6 +3251,67 @@ class TestKakaoTalkSendsAPhotoAndCannotReceiveOne(unittest.TestCase):
         for name in none_inbound:
             self.assertNotIn(name, named, f"{name} sends no media and the page counts it among the wired")
 
+class TestTheVerbsAreGeneratedRatherThanTyped(unittest.TestCase):
+    """the readme named twenty one of twenty three verbs, and a reader had no way to notice."""
+
+    def setUp(self):
+        self.page = (ROOT / "readme.md").read_text()
+
+    def test_the_page_carries_the_verb_block_the_parser_generates(self):
+        carried = exports.verbs_embedded(self.page)
+        self.assertIsNotNone(carried, "the markers around the verb block are gone")
+        self.assertEqual(carried, exports.verbs_block(),
+                         "the page's verb block is not what the parser answers; run bin/comms exports --verbs")
+
+    def test_every_verb_the_command_answers_has_a_line(self):
+        said = exports.verbs()
+        self.assertGreaterEqual(len(said), 20, "the parser answered suspiciously few verbs")
+        block = exports.verbs_block()
+        lines = block.splitlines()
+        self.assertEqual(len(lines), len(said), "a verb is missing a line or a line is not a verb")
+        for name in said:
+            self.assertTrue(any(line.startswith(name) for line in lines), f"{name} has no line in the block")
+
+    def test_the_two_verbs_that_were_missing_are_named(self):
+        block = exports.verbs_block()
+        for name in ("exports", "intake"):
+            self.assertTrue(any(line.startswith(name) for line in block.splitlines()), name)
+
+    def test_every_help_line_says_something_and_stays_one_line(self):
+        for name, said in exports.verbs_help().items():
+            self.assertGreaterEqual(len(said), 12, f"{name}'s help line is too short to say what it does")
+            self.assertNotIn("\n", said, f"{name}'s help line is more than one line")
+            self.assertTrue(said[0].islower(), f"{name}'s help line starts a sentence where the others do not")
+
+    def test_a_verb_with_no_help_line_is_named_rather_than_blank(self):
+        parser = argparse.ArgumentParser(prog="x")
+        sub = parser.add_subparsers(dest="cmd")
+        sub.add_parser("named", help="this one says what it does")
+        sub.add_parser("silent")
+        with self.assertRaises(ValueError) as caught:
+            exports.verbs_help(parser)
+        self.assertIn("silent", str(caught.exception))
+        self.assertNotIn("named", str(caught.exception))
+
+    def test_the_command_prints_the_same_block(self):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = comms_cli.main(["exports", "--verbs"])
+        said = json.loads(buffer.getvalue())
+        self.assertEqual(code, 0)
+        self.assertEqual(said["block"], exports.verbs_block())
+        self.assertEqual(said["verbs"], exports.verbs())
+        self.assertEqual(said["lines"], len(exports.verbs_block().splitlines()))
+
+    def test_the_markers_are_there_and_in_order(self):
+        self.assertIn(exports.VERBS_BEGIN, self.page)
+        self.assertIn(exports.VERBS_END, self.page)
+        self.assertLess(self.page.index(exports.VERBS_BEGIN), self.page.index(exports.VERBS_END))
+
+    def test_a_page_without_the_markers_has_no_block(self):
+        self.assertIsNone(exports.verbs_embedded("no markers here"))
+
+
 class TestWhatsAppHandsAPhotoWithOrWithoutAUrl(unittest.TestCase):
     """waha's docs name two states: a url when it downloaded the file, and a mimetype with no url when it did not."""
 

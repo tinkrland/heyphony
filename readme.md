@@ -32,7 +32,44 @@ two of those are not webhooks and the difference is worth keeping straight. the 
 
 ## what actually runs here
 
-`bin/comms` is the one command, and it is deliberately a shim over `python3 -m comms.cli` so the module is the thing you can read. it answers `setup` (the plan per lane, in lane order, with the gate each one needs), `status` (every lane and whether it is open), `verify` and `receipts` (how a lane leaves `built`), `inbox` (what arrived, from the number's own inbox), `serve` (the catcher), `card` and `recognica` (the contact book), `say`, `reply`, `replies` and `mouths` (the outbound half), `queue` (what is still owed an answer, and the decision on one message), `limits` (each carrier's ceiling, what today has spent, and any hold the carrier asked for, `--lift` to drop one), and `doctor` (the reason beside the rung: which gate variables are set, which are missing, and which lane is one export from opening, non-zero when a gate is half set). the lane-specific verbs hang off the same command rather than spawning nine binaries: `join` and `audio` for meetings, `watch` for the monitoring lanes, `go-live` for the one lane that publishes, `signal` for the linked device, `signup` for what an account needs before it will answer.
+`bin/comms` is the one command, and it is deliberately a shim over `python3 -m comms.cli` so the module is the
+thing you can read. the verbs, and the line each one prints about itself, are generated from the parser and
+compared with this page by a test, because a list of verbs typed by hand is a list that loses one: this page
+named twenty one of them and had no way to show that `exports` and `intake` were missing.
+
+<!-- verbs:begin -->
+```
+audio      the mic rail per room, and which parts are free software
+card       one person, every lane: the connecting card
+doctor     the reason beside the rung: which gates are set, and which lane is one export from opening
+exports    the export block the setup page embeds, generated from the lanes (--verbs for the command's own list)
+go-live    the one lane that publishes rather than replies
+inbox      what arrived, from the shared inbox, newest last
+intake     what has already arrived, so a carrier's retry is an ack and not a message
+join       a meeting, joined rather than listened to
+limits     each carrier's ceiling, what today has spent, and any hold the carrier asked for (--lift to drop one)
+mouths     every lane, and either its mouth or the reason it has none
+queue      what is still owed an answer, and the decision on one message
+receipts   the receipts on file and whether their messages are still stored
+recognica  the contact book: owner, people, agents
+replies    the outbox: replies that had to leave after an ack
+reply      reply to a stored message, on the lane and target it already names
+say        the request a lane would make for one message, and nothing sent unless --live
+serve      the catcher: one route per lane, verifying before it parses
+setup      the plan per lane, in lane order, with the gate each one needs
+signal     the linked device, or a stream it already wrote
+signup     the four legs an account stands on, per lane
+status     every lane and the rung it sits on, open or closed
+verify     a stored message becomes a lane's proof, and the lane reads verified
+watch      the monitoring lanes: what they watch, and what a pass costs
+```
+<!-- verbs:end -->
+
+the lane-specific verbs hang off the same command rather than spawning thirteen binaries: `join` and `audio` for
+meetings, `watch` for the monitoring lanes, `go-live` for the one lane that publishes, `signal` for the linked
+device, `signup` for what an account needs before it will answer. `exports` prints the block the setup page
+embeds, `doctor` is the reason beside the rung, and `intake` says what has already arrived so a carrier's retry
+is an ack and not a message.
 
 the modules are the ideas: `envelope.py` is the one shape and the refusal list, `gates.py` is the three signature schemes, `registry.py` finds folders instead of reading a list, `catcher.py` is the http routes and the store, `cards.py` is this repo's front door to the contact book, `signup.py` is what a carrier wants before it will talk, and `audio.py` is the microphone story per room.
 

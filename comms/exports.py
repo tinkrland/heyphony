@@ -40,13 +40,67 @@ def block(lanes=None):
     return "\n".join(lines)
 
 
-def embedded(page_text):
+def embedded(page_text, begin=None, end=None):
     """the block as the page carries it, or None when the markers are gone."""
-    if BEGIN not in page_text or END not in page_text:
+    begin = BEGIN if begin is None else begin
+    end = END if end is None else end
+    if begin not in page_text or end not in page_text:
         return None
-    body = page_text.split(BEGIN, 1)[1].split(END, 1)[0]
+    body = page_text.split(begin, 1)[1].split(end, 1)[0]
     fence = [line for line in body.splitlines() if line.strip().startswith("```")]
     if not fence:
         return None
     inner = body.split(fence[0], 1)[1]
     return inner.rsplit(fence[-1], 1)[0].strip("\n")
+
+
+VERBS_BEGIN = "<!-- verbs:begin -->"
+VERBS_END = "<!-- verbs:end -->"
+
+
+def verbs(parser=None):
+    """every verb the command answers, read from the parser rather than from a list beside it.
+
+    a page that lists verbs by hand loses one the moment somebody adds a verb, which is what happened
+    here: the readme named twenty one of twenty three and a reader had no way to notice `exports` and
+    `intake` were missing. the parser is the only list, so this asks it.
+    """
+    if parser is None:
+        from comms import cli
+        parser = cli.build_parser()
+    import argparse
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            return sorted(action.choices)
+    return []
+
+
+def verbs_help(parser=None):
+    """verb -> the one line the command prints for it, with a verb that has none named rather than blank."""
+    if parser is None:
+        from comms import cli
+        parser = cli.build_parser()
+    import argparse
+    said = {}
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for choice in action._choices_actions:
+                said[choice.dest] = (choice.help or "").strip()
+    missing = [name for name in verbs(parser) if not said.get(name)]
+    if missing:
+        raise ValueError(f"these verbs have no help line, so the command cannot say what they do: {missing}")
+    return said
+
+
+def verbs_block(parser=None):
+    """the fenced list the readme embeds, one verb per line with the line the command prints for it."""
+    said = verbs_help(parser)
+    if not said:
+        return ""
+    width = max(len(name) for name in said)
+    return "\n".join(f"{name.ljust(width)}  {said[name]}" for name in sorted(said))
+
+
+def verbs_embedded(page_text):
+    """the verb block as the readme carries it, or None when its markers are gone."""
+    return embedded(page_text, VERBS_BEGIN, VERBS_END)

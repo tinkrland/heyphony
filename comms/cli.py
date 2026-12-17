@@ -36,6 +36,10 @@ def cmd_setup(args):
 def cmd_exports(args):
     """the block docs/setup.md embeds, so a person can paste it without trusting the page."""
     from comms import exports
+    if getattr(args, "verbs", False):
+        text = exports.verbs_block()
+        _out({"block": text, "lines": len(text.splitlines()), "verbs": exports.verbs()})
+        return 0
     text = exports.block()
     _out({"block": text, "lines": len(text.splitlines()), "rows": exports.rows()})
 
@@ -327,25 +331,34 @@ def build_parser():
     p = argparse.ArgumentParser(prog="comms", description="omnichannel, one envelope")
     p.add_argument("--setup", action="store_true")
     sub = p.add_subparsers(dest="cmd")
-    s = sub.add_parser("setup"); s.add_argument("--lane"); s.set_defaults(func=cmd_setup)
-    ex = sub.add_parser("exports", help="the export block the setup page embeds, generated from the lanes")
+    s = sub.add_parser("setup", help="the plan per lane, in lane order, with the gate each one needs")
+    s.add_argument("--lane"); s.set_defaults(func=cmd_setup)
+    ex = sub.add_parser("exports", help="the export block the setup page embeds, generated from the lanes (--verbs for the command's own list)")
+    ex.add_argument("--verbs", action="store_true", help="the command's own verbs, for the readme")
     ex.set_defaults(func=cmd_exports)
-    st = sub.add_parser("status"); st.set_defaults(func=cmd_status)
+    st = sub.add_parser("status", help="every lane and the rung it sits on, open or closed")
+    st.set_defaults(func=cmd_status)
     v = sub.add_parser("verify", help="a stored message becomes a lane's proof, and the lane reads verified")
     v.add_argument("--lane", required=True)
     v.add_argument("--envelope", required=True, help="the id of the message in the inbox")
     v.add_argument("--evidence", required=True, help="where a human can see it: a url, a path, or a date and carrier")
+    # --lane, --envelope and --evidence are all required, and the help line above says what evidence is
     v.set_defaults(func=cmd_verify)
     rc = sub.add_parser("receipts", help="the receipts on file and whether their messages are still stored")
     rc.set_defaults(func=cmd_receipts)
-    i = sub.add_parser("inbox"); i.add_argument("--lane"); i.add_argument("--since", type=float)
+    i = sub.add_parser("inbox", help="what arrived, from the shared inbox, newest last")
+    i.add_argument("--lane"); i.add_argument("--since", type=float)
     i.set_defaults(func=cmd_inbox)
-    w = sub.add_parser("serve"); w.add_argument("--port", type=int, default=8098)
+    w = sub.add_parser("serve", help="the catcher: one route per lane, verifying before it parses")
+    w.add_argument("--port", type=int, default=8098)
     w.set_defaults(func=cmd_serve)
-    j = sub.add_parser("join"); j.add_argument("--platform", default="zoom")
+    j = sub.add_parser("join", help="a meeting, joined rather than listened to")
+    j.add_argument("--platform", default="zoom")
     j.add_argument("--meeting", required=True); j.set_defaults(func=cmd_join)
-    wa = sub.add_parser("watch"); wa.set_defaults(func=cmd_watch)
-    g = sub.add_parser("go-live"); g.add_argument("--platform", default="twitch")
+    wa = sub.add_parser("watch", help="the monitoring lanes: what they watch, and what a pass costs")
+    wa.set_defaults(func=cmd_watch)
+    g = sub.add_parser("go-live", help="the one lane that publishes rather than replies")
+    g.add_argument("--platform", default="twitch")
     g.set_defaults(func=cmd_go_live)
     sg = sub.add_parser("signal", help="the linked device, or a stream it already wrote")
     sg.add_argument("--path", default="link-device")
@@ -376,7 +389,7 @@ def build_parser():
     ca.add_argument("--merge", nargs=2, metavar=("KEEP", "DROP")); ca.add_argument("--confirm")
     ca.add_argument("--show"); ca.add_argument("--digest")
     ca.set_defaults(func=cmd_card)
-    li = sub.add_parser("limits", help="each carrier's ceiling, and what today has spent")
+    li = sub.add_parser("limits", help="each carrier's ceiling, what today has spent, and any hold the carrier asked for (--lift to drop one)")
     li.add_argument("--lane"); li.add_argument("--reset", metavar="LANE"); li.add_argument("--lift", metavar="LANE")
     li.set_defaults(func=cmd_limits)
     mo = sub.add_parser("mouths", help="every lane, and either its mouth or the reason it has none")
@@ -417,7 +430,8 @@ def build_parser():
                     help="the words for a row that holds a token and not a request, so the lane can build one")
     rp.add_argument("--all", action="store_true")
     rp.set_defaults(func=cmd_replies)
-    d = sub.add_parser("doctor"); d.set_defaults(func=cmd_doctor)
+    d = sub.add_parser("doctor", help="the reason beside the rung: which gates are set, and which lane is one export from opening")
+    d.set_defaults(func=cmd_doctor)
     return p
 
 
