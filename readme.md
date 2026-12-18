@@ -283,6 +283,18 @@ two smaller rules keep it exact. a handle is stored the way the platform spells 
 
 `person(cards, id, events=...)` also carries the context over: the note, plus the last exchange across every surface in one order, which is what a different surface needs before it says anything. picking the thread up in a new app should not restart the conversation.
 
+### a slack id is half a key
+
+slack hands the same `U024BE7LH` to two different people in two different workspaces, so the workspace is part of the key and a card stores `T01AB/U024BE7LH`. `link` and `attach` refuse a bare user id by name (`handle-not-a-key`), because storing one means storing a key that will match a stranger the day the agent joins a second workspace. a bare id still resolves when exactly one card holds it, which is what an inbound event needs before it has been read for its team, and it is `ambiguous-card` the moment two workspaces hold it.
+
+### one person, one bucket per subject
+
+the same human is a group chat about project one, a dm about something else, and two email threads that never meet, and mixing them is how an agent answers the wrong question confidently. a card holds `projects`, each with a name, its own note, and the threads that belong to it. `bind` puts a thread in a bucket, `project_of` finds an event's bucket by its own project field first and its thread second, and `person(..., project=...)` returns the context for that subject alone. a thread in two buckets is refused, since that is the same bleed the buckets exist to stop, and an unbound thread is `unsorted` rather than guessed.
+
+### a group is a room the human adopted
+
+whatsapp refused every group, on the rule that a room is not somebody asking. that was right about strangers and wrong about the case people have: a group the human already runs with the agent. so a group is admitted by being named in `HEYPHONY_WHATSAPP_GROUPS`, and the member speaking inside it still has to pass the digits whitelist, because a known room does not make every member known. broadcast lists and channels stay refused. in a group envelope the sender is the participant and the thread is the room, so a card resolves the person and a reply goes back into the group.
+
 ### a picture that arrives mid-call
 
 the sentence this exists for is ordinary: you are on a call, the person says "this is hard to explain, I just sent you the screenshot on whatsapp", and a good answer is "got it, the invoice" without the call stopping. `comms/live.py` is that rule and nothing more. `begin()` opens a session with the person and the call state, `arrival()` decides what an incoming envelope means while the call is connected, and `acknowledge()` returns the line to say.

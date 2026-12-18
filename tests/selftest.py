@@ -3936,5 +3936,153 @@ class TestTheCardIsThePersonEverywhere(unittest.TestCase):
         self.assertEqual(said["already"], 1)
 
 
+class TestASlackIdIsScopedToItsWorkspace(unittest.TestCase):
+    """two workspaces hand out the same U... to two different people, so the workspace is part of the key."""
+
+    def setUp(self):
+        from comms.recognica import cards
+        self.cards = cards
+        self.book = [cards.new("Ada", {"slack": ["T01AB/U024BE7LH"]})]
+
+    def test_a_key_is_the_workspace_and_the_user(self):
+        for said in ("T01AB/U024BE7LH", "t01ab:u024be7lh", "T01AB:U024BE7LH"):
+            self.assertEqual(self.cards.canonical("slack", said), "T01AB/U024BE7LH")
+
+    def test_linking_a_bare_user_id_is_refused_because_it_is_not_a_key(self):
+        said = self.cards.link(self.book, "ada", "slack", "U999")[1]
+        self.assertEqual(said["why"], "handle-not-a-key")
+        self.assertIn("workspace", said["detail"])
+
+    def test_linking_the_same_user_in_another_workspace_is_a_different_key(self):
+        book, said = self.cards.link(self.book, "ada", "slack", "T02CD/U024BE7LH")
+        self.assertTrue(said["linked"])
+        self.assertEqual(sorted(self.cards.person(book, "ada")["handles"]["slack"]),
+                         ["T01AB/U024BE7LH", "T02CD/U024BE7LH"])
+
+    def test_a_bare_user_id_still_resolves_when_one_workspace_holds_it(self):
+        self.assertEqual(self.cards.resolve(self.book, "slack", "u024be7lh")["card"], "ada")
+
+    def test_a_bare_user_id_held_in_two_workspaces_is_ambiguous_rather_than_picked(self):
+        book = self.book + [self.cards.new("Bo", {"slack": ["T02CD/U024BE7LH"]})]
+        said = self.cards.resolve(book, "slack", "U024BE7LH")
+        self.assertIsNone(said["card"])
+        self.assertEqual(said["why"], "ambiguous-card")
+
+
+class TestAPersonHasOneBucketPerSubject(unittest.TestCase):
+    """the same human is a group about project one and a dm about something else, and the buckets keep them apart."""
+
+    def setUp(self):
+        from comms.recognica import cards
+        self.cards = cards
+        self.book = [cards.new("Ada", {"email": ["ada@example.com"], "whatsapp": ["15551234567@c.us"]})]
+        self.book, _ = cards.bucket(self.book, "ada", "invoice chase", note="the q3 invoice")
+        self.book, _ = cards.bind(self.book, "ada", "thread-abc", "invoice chase")
+        self.events = [
+            {"channel": "email", "sender": "ada@example.com", "body": "about the invoice", "at": 1,
+             "thread": "thread-abc"},
+            {"channel": "email", "sender": "ada@example.com", "body": "about the holiday", "at": 2,
+             "thread": "thread-xyz"},
+            {"channel": "whatsapp", "sender": "15551234567@c.us", "body": "about the invoice on whatsapp",
+             "at": 3, "thread": "1203@g.us", "project": "invoice chase"},
+        ]
+
+    def test_a_bound_thread_lands_in_its_bucket(self):
+        card = self.book[0]
+        self.assertEqual(self.cards.project_of(card, self.events[0]), "invoice-chase")
+
+    def test_an_explicit_project_wins_over_the_thread(self):
+        card = self.book[0]
+        self.assertEqual(self.cards.project_of(card, self.events[2]), "invoice-chase")
+
+    def test_an_unbound_thread_is_unsorted_rather_than_guessed(self):
+        card = self.book[0]
+        self.assertEqual(self.cards.project_of(card, self.events[1]), "unsorted")
+
+    def test_the_scoped_context_holds_one_subject_and_nothing_else(self):
+        said = self.cards.person(self.book, "ada", events=self.events, project="invoice chase")
+        self.assertEqual([row["body"] for row in said["context"]["recent"]],
+                         ["about the invoice on whatsapp", "about the invoice"])
+        self.assertNotIn("about the holiday", str(said["context"]["recent"]))
+
+    def test_the_whole_context_still_holds_everything(self):
+        said = self.cards.person(self.book, "ada", events=self.events)
+        self.assertEqual(len(said["context"]["recent"]), 3)
+        self.assertEqual({row["project"] for row in said["projects"]}, {"invoice-chase", "unsorted"})
+
+    def test_the_buckets_are_listed_with_their_threads_and_notes(self):
+        said = {row["project"]: row for row in self.cards.person(self.book, "ada", events=self.events)["projects"]}
+        self.assertEqual(said["invoice-chase"]["threads"], ["thread-abc"])
+        self.assertEqual(said["invoice-chase"]["note"], "the q3 invoice")
+        self.assertEqual(said["invoice-chase"]["count"], 2)
+
+    def test_a_thread_cannot_sit_in_two_buckets(self):
+        book, _ = self.cards.bucket(self.book, "ada", "holiday")
+        book, said = self.cards.bind(book, "ada", "thread-abc", "holiday")
+        self.assertFalse(said["ok"])
+        self.assertEqual(said["why"], "thread-already-bound")
+        self.assertEqual(said["project"], "invoice-chase")
+
+    def test_a_bucket_with_no_name_is_refused(self):
+        self.assertFalse(self.cards.bucket(self.book, "ada", "  ")[1]["ok"])
+
+    def test_binding_to_a_bucket_that_does_not_exist_names_the_ones_that_do(self):
+        book, said = self.cards.bind(self.book, "ada", "thread-zzz", "holiday")
+        self.assertFalse(said["ok"])
+        self.assertEqual(said["known"], ["invoice-chase"])
+
+
+class TestWhatsappGroupsAreRoomsTheHumanAdopted(unittest.TestCase):
+    """a group used to be refused outright; the case that matters is the group the human already runs with it."""
+
+    def setUp(self):
+        from whatsapp import whatsapp_lane
+        self.lane = whatsapp_lane
+        self.env = {"HEYPHONY_WHATSAPP_WHITELIST": "+15551234567",
+                    "HEYPHONY_WHATSAPP_GROUPS": "120363000000@g.us"}
+
+    def test_an_adopted_group_with_a_whitelisted_speaker_is_admitted(self):
+        ok, why = self.lane.whitelisted("120363000000@g.us", self.env, participant="+15551234567")
+        self.assertTrue(ok, why)
+
+    def test_a_group_nobody_adopted_is_refused_and_says_how_to_adopt_it(self):
+        ok, why = self.lane.whitelisted("999@g.us", self.env, participant="+15551234567")
+        self.assertFalse(ok)
+        self.assertIn("HEYPHONY_WHATSAPP_GROUPS", why)
+
+    def test_a_member_who_is_not_whitelisted_is_refused_inside_an_adopted_group(self):
+        ok, why = self.lane.whitelisted("120363000000@g.us", self.env, participant="+15559999999")
+        self.assertFalse(ok)
+        self.assertIn("not on the whitelist", why)
+
+    def test_a_group_message_with_no_speaker_is_refused(self):
+        ok, why = self.lane.whitelisted("120363000000@g.us", self.env)
+        self.assertFalse(ok)
+        self.assertIn("name the member", why)
+
+    def test_a_broadcast_list_and_a_channel_are_still_refused(self):
+        for said in ("120363@broadcast", "120363@newsletter"):
+            ok, why = self.lane.whitelisted(said, self.env, participant="+15551234567")
+            self.assertFalse(ok, said)
+
+    def test_a_direct_message_is_unchanged(self):
+        self.assertTrue(self.lane.whitelisted("15551234567@c.us", self.env)[0])
+        self.assertFalse(self.lane.whitelisted("15559999999@c.us", self.env)[0])
+
+    def test_a_group_envelope_is_the_member_speaking_in_the_room(self):
+        from comms import catcher
+        entry = catcher.normalize("whatsapp", {"id": "1", "chatId": "120363000000@g.us",
+                                              "participant": "15551234567@c.us", "body": "hi all"})
+        self.assertEqual(entry["sender"], "15551234567@c.us")
+        self.assertEqual(entry["thread"], "120363000000@g.us")
+        self.assertEqual(entry["body"], "hi all")
+
+    def test_a_direct_envelope_is_still_the_chat_as_the_sender(self):
+        from comms import catcher
+        entry = catcher.normalize("whatsapp", {"id": "2", "chatId": "15551234567@c.us", "body": "hi"})
+        self.assertEqual(entry["sender"], "15551234567@c.us")
+        self.assertIsNone(entry["thread"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

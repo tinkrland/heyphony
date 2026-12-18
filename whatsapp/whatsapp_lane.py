@@ -17,7 +17,7 @@ LANE = {
     "gate": ("WAHA_HMAC_KEY",),
     "media": "wired: payload.hasMedia and payload.media{url,mimetype,filename,error}, shaped in comms/catcher.py because this lane has no handle() yet",
     "state": "built",
-    "evidence": "the hmac and the digits whitelist are here, and the suite drives a signed post and a group refusal; no real message has arrived",
+    "evidence": "the hmac, the digits whitelist and adopted groups are here, and the suite drives a signed post, a group refusal and an adopted group; no real message has arrived",
 }
 
 # the number problem, as data so a card or a plan cannot improvise a different answer.
@@ -96,14 +96,36 @@ def verify(raw_body, headers, env=None):
     return gates.waha(raw_body, headers, env.get("WAHA_HMAC_KEY", ""))
 
 
-def whitelisted(chat_id, env=None):
-    """digits only, and a group id never passes: @g.us is refused before lookup."""
+def whitelisted(chat_id, env=None, participant=None):
+    """a person by digits, or a group that was adopted, with the speaker still checked.
+
+    a group used to be refused outright, on the rule that a room is not somebody asking. that rule was right
+    about strangers and wrong about the case people actually have: a group the human already runs with the
+    agent, where a member asks it something. so a group is admitted by being named in
+    HEYPHONY_WHATSAPP_GROUPS, and the person speaking inside it still has to pass the digits whitelist,
+    because the group being known does not make every member known.
+    """
     env = env if env is not None else os.environ
-    if "@g.us" in (chat_id or "") or "@broadcast" in (chat_id or ""):
-        return False, "groups are never whitelisted: a room is not somebody asking"
+    digits = lambda s: re.sub(r"\D", "", s or "")
+    said = str(chat_id or "")
+    if "@broadcast" in said or "@newsletter" in said:
+        return False, "a broadcast list is one-way and a channel is not a conversation"
+    if "@g.us" in said:
+        adopted = [digits(g) for g in (env.get("HEYPHONY_WHATSAPP_GROUPS") or "").split(",") if digits(g)]
+        if digits(said) not in adopted:
+            return False, ("this group was not adopted: name it in HEYPHONY_WHATSAPP_GROUPS, because a room "
+                           "the human did not adopt is not a room the agent answers in")
+        if not participant:
+            return False, "a group message has to name the member who sent it"
+        raw = env.get("HEYPHONY_WHATSAPP_WHITELIST")
+        if not raw:
+            return False, "whitelist unset, so no number is allowed"
+        allowed = [digits(p) for p in raw.split(",")]
+        if digits(participant) not in allowed:
+            return False, f"a member who is not on the whitelist: {participant}"
+        return True, "adopted group, and the speaker is whitelisted"
     raw = env.get("HEYPHONY_WHATSAPP_WHITELIST")
     if not raw:
         return False, "whitelist unset, so no number is allowed"
-    digits = lambda s: re.sub(r"\D", "", s or "")
     allowed = [digits(p) for p in raw.split(",")]
     return (True, "ok") if digits(chat_id) in allowed else (False, f"unlisted sender: {chat_id}")

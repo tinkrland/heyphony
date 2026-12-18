@@ -121,12 +121,17 @@ def normalize(channel, payload):
         body = message.get("text") or pick(payload, "body", "text")
         subject = None
     else:
-        sender = pick(payload, "from", "chatId", "author")
+        chat = pick(payload, "chatId", "from")
+        in_a_group = "@g.us" in str(chat or "")
+        # in a group the chat id is the room and the participant is the person: a card resolves the speaker,
+        # and the room is the thread, so a reply goes back into the group and the digest still reads by person
+        sender = pick(payload, "participant", "author", "from") if in_a_group else pick(payload, "from", "chatId", "author")
         body = pick(payload, "body", "text")
         subject = None
     entry = envelope.envelope(channel, id=pick(payload, "message_id", "id", "guid"),
                               sender=sender, recipient=pick(payload, "to", "chatId"),
                               subject=subject, body=body, at=pick(payload, "date", "timestamp", "at"),
+                              thread=pick(payload, "chatId") if channel == "whatsapp" and "@g.us" in str(pick(payload, "chatId") or "") else None,
                               media=_attachments(payload) if channel == "email" else (
                                   _waha_media(payload) if channel == "whatsapp" else None),
                               raw=payload)

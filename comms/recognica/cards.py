@@ -125,6 +125,13 @@ def canonical(channel, handle):
         if re.fullmatch(r"[+\d\s()\-]+", raw):
             return _e164(_digits(raw))
         return low.lstrip("@")
+    if channel == SLACK_SCOPED:
+        said = raw.lstrip("@").replace(":", "/").upper()
+        if re.fullmatch(SLACK_KEY, said):
+            return said
+        if re.fullmatch(r"[UW][A-Z0-9]{2,}", said):
+            return said  # a user id with no workspace: kept, and refused as a key when linking
+        return said
     if channel in ID_ONLY_CHANNELS:
         said = raw.lstrip("@")
         if not re.fullmatch(DISCORD_ID, said):
@@ -229,6 +236,10 @@ def link(cards, card_id, channel, handle):
         want = canonical(channel, handle)
     except ValueError as refused:
         return cards, {"linked": False, "why": "handle-not-a-key", "detail": str(refused)}
+    if channel == SLACK_SCOPED and not re.fullmatch(SLACK_KEY, want):
+        return cards, {"linked": False, "why": "handle-not-a-key",
+                       "detail": (f"a slack user id is scoped to its workspace, and two workspaces hand out "
+                                  f"{want} to two different people: give T<workspace>/U<user>")}
     held = [c for c in owners_of(cards, channel, want) if c["id"] != card["id"]]
     if held:
         return cards, {"linked": False, "why": "silent-merge", "detail": REFUSED["silent-merge"],
@@ -251,6 +262,12 @@ def resolve(cards, channel, handle):
         by_number = [] if held else held_by_a_number(cards, channel, handle)
     except ValueError as refused:
         return {"card": None, "why": "handle-not-a-key", "detail": str(refused)}
+    if not held and channel == SLACK_SCOPED and re.fullmatch(r"[UW][A-Z0-9]{2,}", str(handle or "").upper()):
+        # an inbound slack event names the workspace in its own envelope, but a card read on its own may not
+        # have it. so a bare user id matches every card whose key ends in it, and two workspaces means two.
+        bare = str(handle or "").lstrip("@").upper()
+        held = [card for card in cards
+                if any(str(value).split("/")[-1] == bare for value in card.get("handles", {}).get(channel, []))]
     found = held or by_number
     if not found:
         return {"card": None, "why": "stranger-card", "detail": REFUSED["stranger-card"]}
@@ -315,6 +332,11 @@ CASE_INSENSITIVE_HANDLES = ()
 ID_ONLY_CHANNELS = ("discord",)
 DISCORD_ID = r"\d{15,21}"
 
+# a slack user id is scoped to its workspace: two workspaces hand out the same U... to two different people,
+# so the workspace is part of the key and a bare user id is not one. stored as T<team>/U<user>.
+SLACK_SCOPED = "slack"
+SLACK_KEY = r"T[A-Z0-9]+[/:][UW][A-Z0-9]+"
+
 
 def _stated(card):
     """the handles somebody actually typed onto the card, by channel."""
@@ -364,7 +386,7 @@ def _identifiers(card):
             {rail: sorted(values) for rail, values in sorted(handles.items())})
 
 
-def person(cards, card_id, events=None, limit=12):
+def person(cards, card_id, events=None, limit=12, project=None):
     """the card as a person: what they are reachable at, and what was already said, whichever app it came on.
 
     this is the answer to "who is this" that a surface needs before it says anything. the three groups are
@@ -382,7 +404,28 @@ def person(cards, card_id, events=None, limit=12):
             "surfaces": sorted(_stated(card)),
             "means": ("one person, whatever they are reachable at: the rails under `on` are stored, the "
                       "ones under `could_reach` are where that number or address can hold an account")}
+    buckets = {}
     if events is not None:
+        for event in events:
+            pid = project_of(card, event)
+            row = buckets.setdefault(pid, {"project": pid, "count": 0, "last": 0.0})
+            row["count"] += 1
+            row["last"] = max(row["last"], _when(event))
+        said["projects"] = [
+            {"project": pid,
+             "name": ((card.get("projects") or {}).get(pid) or {}).get("name") or ("unsorted" if pid == UNSORTED else pid),
+             "threads": list(((card.get("projects") or {}).get(pid) or {}).get("threads") or []),
+             "note": ((card.get("projects") or {}).get(pid) or {}).get("note") or "",
+             "count": row["count"], "last": int(row["last"])}
+            for pid, row in sorted(buckets.items(), key=lambda kv: -kv[1]["last"])]
+    if project is not None:
+        pid = _slug(project)
+        scoped = [event for event in (events or []) if project_of(card, event) == pid]
+        said["scope"] = pid
+        said["context"] = digest(cards, card_id, scoped, limit=limit)
+        said["means"] = (f"this is what was said with {card.get('name')} about {pid} and nothing else: the same "
+                         "person's other threads are in their own buckets")
+    elif events is not None:
         said["context"] = digest(cards, card_id, events, limit=limit)
     return said
 
@@ -424,6 +467,68 @@ def attach(cards, card_id, handles):
             added.append({"channel": channel, "handle": want})
     return cards, {"attached": True, "card": card["id"], "added": added,
                    "already": len(pairs) - len(added)}
+
+
+# a person is not one conversation. the same human is a group chat about project one, a dm about something
+# else, and two email threads that never meet, and mixing them is how an agent answers the wrong question
+# confidently. a project bucket is that separation held on the card: a name, the threads that belong to it,
+# and its own note. an event finds its bucket by its own project field first, then by its thread.
+UNSORTED = "unsorted"
+
+
+def bucket(cards, card_id, project, name=None, note=None, now=None):
+    """a project on a card, created if it is new. the id is a slug, and it never moves."""
+    card = next((c for c in cards if c["id"] == card_id), None)
+    if card is None:
+        return cards, {"ok": False, "why": f"no card {card_id!r}"}
+    said = str(project or "").strip()
+    if not said:
+        return cards, {"ok": False, "why": "a bucket needs a name, or it is the same as no bucket"}
+    pid = _slug(said)
+    projects = card.setdefault("projects", {})
+    row = projects.setdefault(pid, {"name": said, "threads": [], "note": "",
+                                    "created_at": now if now is not None else int(time.time())})
+    if name:
+        row["name"] = str(name).strip()
+    if note is not None:
+        row["note"] = str(note)
+    return cards, {"ok": True, "card": card["id"], "project": pid, "row": row,
+                   "means": "this person now has a bucket for that subject, and its threads stay in it"}
+
+
+def bind(cards, card_id, thread, project):
+    """say which bucket a thread belongs to, so every later message on it lands in the same one."""
+    card = next((c for c in cards if c["id"] == card_id), None)
+    if card is None:
+        return cards, {"ok": False, "why": f"no card {card_id!r}"}
+    pid = _slug(project)
+    row = (card.get("projects") or {}).get(pid)
+    if row is None:
+        return cards, {"ok": False, "why": f"no bucket {pid!r} on {card['id']}",
+                       "known": sorted((card.get("projects") or {}))}
+    said = str(thread or "").strip()
+    if not said:
+        return cards, {"ok": False, "why": "a thread has to be named, or nothing can be routed to it"}
+    for other, held in (card.get("projects") or {}).items():
+        if other != pid and said in held.get("threads", []):
+            return cards, {"ok": False, "why": "thread-already-bound", "project": other,
+                           "means": "a thread in two buckets is the same bleed the buckets exist to stop"}
+    if said not in row["threads"]:
+        row["threads"].append(said)
+    return cards, {"ok": True, "card": card["id"], "project": pid, "thread": said}
+
+
+def project_of(card, event):
+    """which bucket an event belongs to: its own project first, then the thread it arrived on."""
+    said = str((event or {}).get("project") or "").strip()
+    if said:
+        return _slug(said)
+    thread = str((event or {}).get("thread") or "").strip()
+    if thread:
+        for pid, row in (card.get("projects") or {}).items():
+            if thread in row.get("threads", []):
+                return pid
+    return UNSORTED
 
 
 def _when(event):
