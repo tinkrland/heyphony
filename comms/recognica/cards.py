@@ -586,6 +586,48 @@ def leave(cards, card_id, channel, group):
                    "why": None if len(card["groups"]) != before else "they were not in that room"}
 
 
+def adopt_room(cards, channel, group, members, name=None):
+    """say who is in a room, for the people this book already knows, and name the ones it does not.
+
+    a participant list is a list of strangers as much as members: being in a room with somebody does not make
+    them a card, so this states membership only where a card exists and returns the rest as `unknown`. that is
+    the difference between filling a page in and inventing a person, and the unknown list is what an agent
+    would need to ask about.
+    """
+    said = str(group or "").strip()
+    if not said:
+        return cards, {"ok": False, "why": "a room needs its carrier id"}
+    channel = str(channel or "").strip().lower()
+    if channel not in channels():
+        return cards, {"ok": False, "why": "no-such-lane", "detail": REFUSED["no-such-lane"], "channel": channel}
+    stated, unknown = [], []
+    for member in members or []:
+        handle = str((member or {}).get("id") if isinstance(member, dict) else member or "").strip()
+        if not handle:
+            continue
+        try:
+            held = owners_of(cards, channel, handle)
+        except ValueError:
+            unknown.append({"handle": handle, "why": "not a key on this lane"})
+            continue
+        if not held:
+            unknown.append({"handle": handle, "why": "no card: being in a room does not make somebody known"})
+            continue
+        for card in held:
+            rows = card.setdefault("groups", [])
+            row = next((g for g in rows if g.get("channel") == channel and str(g.get("id")) == said), None)
+            if row is None:
+                row = {"channel": channel, "id": said, "name": str(name or "").strip()}
+                rows.append(row)
+            elif name and not row.get("name"):
+                row["name"] = str(name).strip()
+            stated.append({"card": card["id"], "handle": handle})
+    return cards, {"ok": True, "group": said, "channel": channel, "stated": stated,
+                   "unknown": unknown, "count": len(stated),
+                   "means": ("membership was written onto the cards that already existed, and the rest were "
+                             "named rather than created")}
+
+
 def part_of(card, events=None):
     """the rooms this person is in, per lane: the ones the card states, and the ones they were seen in.
 

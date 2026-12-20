@@ -4262,5 +4262,89 @@ class TestACardSaysWhichRoomsSomebodyIsIn(unittest.TestCase):
         self.assertEqual(said["why"], "no-such-lane")
 
 
+class TestARoomIsReadFromTheSessionThatHoldsIt(unittest.TestCase):
+    """a group message names the member who spoke; the rest of the room is a GET away, and only for known cards."""
+
+    def setUp(self):
+        from whatsapp import whatsapp_lane
+        from comms.recognica import cards
+        self.lane, self.cards = whatsapp_lane, cards
+        self.env = {"WAHA_URL": "https://waha.example.com", "WAHA_API_KEY": "k", "WAHA_SESSION": "work"}
+        self.asked = {}
+
+    def _opener(self, body, status=None):
+        import json as _json
+        class Fake:
+            def __init__(self): self.body = _json.dumps(body).encode()
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return self.body
+        def opener(request, timeout=None):
+            self.asked["url"] = request.full_url
+            self.asked["key"] = request.headers.get("X-api-key")
+            if status:
+                import urllib.error
+                raise urllib.error.HTTPError(request.full_url, status, "no", {}, None)
+            return Fake()
+        return opener
+
+    def test_the_room_is_read_from_the_session_that_holds_the_account(self):
+        members = {"name": "the build", "participants": [{"id": "15551234567@c.us", "isAdmin": True}]}
+        said = self.lane.room_members("120363000000@g.us", self.env, opener=self._opener(members))
+        self.assertTrue(said["ok"])
+        self.assertEqual(self.asked["url"], "https://waha.example.com/api/work/groups/120363000000@g.us")
+        self.assertEqual(self.asked["key"], "k")
+        self.assertEqual(said["members"], [{"id": "15551234567@c.us", "admin": True, "is_me": False}])
+        self.assertEqual(said["name"], "the build")
+
+    def test_a_direct_chat_is_not_a_room(self):
+        said = self.lane.room_members("15551234567@c.us", self.env, opener=self._opener({}))
+        self.assertFalse(said["ok"])
+        self.assertIn("not a group id", said["why"])
+
+    def test_no_session_url_is_refused_before_a_request_is_made(self):
+        said = self.lane.room_members("120363000000@g.us", {}, opener=self._opener({}))
+        self.assertFalse(said["ok"])
+        self.assertIn("WAHA_URL", said["why"])
+
+    def test_a_refusal_from_waha_is_reported_as_its_status(self):
+        said = self.lane.room_members("120363000000@g.us", self.env, opener=self._opener({}, status=401))
+        self.assertFalse(said["ok"])
+        self.assertIn("401", said["why"])
+
+    def test_membership_is_written_only_onto_cards_that_exist(self):
+        book = [self.cards.new("Ada", {"whatsapp": ["+15551234567"]})]
+        members = [{"id": "15551234567@c.us"}, {"id": "999888777@c.us"}, {"id": "123456@lid"}]
+        book, said = self.cards.adopt_room(book, "whatsapp", "120363000000@g.us", members, name="the build")
+        self.assertTrue(said["ok"])
+        self.assertEqual(said["stated"], [{"card": "ada", "handle": "15551234567@c.us"}])
+        self.assertEqual([row["handle"] for row in said["unknown"]], ["999888777@c.us", "123456@lid"])
+        self.assertEqual(len(book), 1, "being in a room does not create a person")
+
+    def test_a_lid_is_never_turned_into_a_number(self):
+        book = [self.cards.new("Ada", {"whatsapp": ["+15551234567"]})]
+        book, said = self.cards.adopt_room(book, "whatsapp", "1@g.us", [{"id": "123456@lid"}])
+        self.assertEqual(said["stated"], [])
+        self.assertEqual(said["unknown"][0]["handle"], "123456@lid")
+
+    def test_the_card_then_says_stated_rather_than_seen(self):
+        book = [self.cards.new("Ada", {"whatsapp": ["+15551234567"]})]
+        book, _ = self.cards.adopt_room(book, "whatsapp", "120363000000@g.us",
+                                        [{"id": "15551234567@c.us"}], name="the build")
+        rows = self.cards.person(book, "ada")["part_of"]
+        self.assertEqual([(r["group"], r["how"], r["name"]) for r in rows],
+                         [("120363000000@g.us", "stated", "the build")])
+
+    def test_adopting_the_same_room_twice_is_one_row(self):
+        book = [self.cards.new("Ada", {"whatsapp": ["+15551234567"]})]
+        for _ in range(2):
+            book, _ = self.cards.adopt_room(book, "whatsapp", "120363000000@g.us", [{"id": "15551234567@c.us"}])
+        self.assertEqual(len(self.cards.person(book, "ada")["part_of"]), 1)
+
+    def test_a_room_on_a_lane_that_does_not_exist_is_refused_by_name(self):
+        said = self.cards.adopt_room([], "whatsap", "1@g.us", [])[1]
+        self.assertEqual(said["why"], "no-such-lane")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

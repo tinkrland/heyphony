@@ -66,6 +66,55 @@ SURFACES = {
 }
 
 
+def room_members(group_id, env=None, opener=None, timeout=10):
+    """who is in a waha group, read from the session's own api.
+
+    a group message tells us the member who spoke, and nothing about the rest of the room, so a card stayed
+    `seen` for ever. waha keeps the participant list, so this asks for it: GET /api/{session}/groups/{id} on
+    the session that already holds the account. each member comes back with an id in `@c.us` or `@lid` form,
+    and a `@lid` is not a telephone number, so it is kept whole and never guessed at.
+    """
+    import json
+    import urllib.error
+    import urllib.request
+    env = env if env is not None else os.environ
+    base = str(env.get("WAHA_URL") or "").rstrip("/")
+    if not base:
+        return {"ok": False, "why": "WAHA_URL unset: waha is self-hosted, so the session's own url is the only one"}
+    said = str(group_id or "").strip()
+    if "@g.us" not in said:
+        return {"ok": False, "why": f"{said or 'no group'} is not a group id: a room ends in @g.us"}
+    session = env.get("WAHA_SESSION") or "default"
+    url = f"{base}/api/{session}/groups/{said}"
+    headers = {}
+    if env.get("WAHA_API_KEY"):
+        headers["X-Api-Key"] = env["WAHA_API_KEY"]
+    opener = opener or urllib.request.urlopen
+
+    def ask():
+        request = urllib.request.Request(url, headers=headers, method="GET")
+        with opener(request, timeout=timeout) as answer:
+            return json.loads(answer.read().decode() or "{}")
+
+    try:
+        held = ask()
+    except urllib.error.HTTPError as failed:
+        return {"ok": False, "why": f"waha answered {failed.code}", "url": url}
+    except Exception as failed:  # noqa: BLE001 - the caller wants the reason, not a traceback
+        return {"ok": False, "why": f"waha could not be read: {failed}", "url": url}
+    members = []
+    for row in (held.get("participants") or []):
+        ident = str((row or {}).get("id") or "").strip()
+        if not ident:
+            continue
+        members.append({"id": ident, "admin": bool((row or {}).get("isAdmin")),
+                        "is_me": bool((row or {}).get("isMe"))})
+    return {"ok": True, "group": said, "name": held.get("name") or "",
+            "members": members, "count": len(members),
+            "means": ("the room's members as waha has them: an @c.us is a number, and an @lid is an id "
+                      "this tree will not turn into one")}
+
+
 def number_plan():
     """which number type can carry this account, and what makes the answer different."""
     return {

@@ -311,6 +311,8 @@ finding a code is half of it: the signup that asked is still waiting for somebod
 
 a card lists `part_of`: the groups that person is in, per lane, because a room looks different everywhere (whatsapp ends `@g.us`, telegram's id is negative, signal's is a group id). `join` records membership the carrier told us about and `leave` takes it away; a room somebody merely spoke in is `seen` rather than `stated`, and the two are kept apart in `how`, because a person who left yesterday was still seen last week.
 
+a group message names the member who spoke and nothing about the rest of the room, so `whatsapp_lane.room_members()` asks the session that holds the account (`GET /api/{session}/groups/{id}`) and `adopt_room()` writes membership only onto cards that already exist, returning the rest as `unknown`. being in a room with somebody does not make them a person, and a `@lid` is an id this tree will not turn into a number.
+
 ### a picture that arrives mid-call
 
 the sentence this exists for is ordinary: you are on a call, the person says "this is hard to explain, I just sent you the screenshot on whatsapp", and a good answer is "got it, the invoice" without the call stopping. `comms/live.py` is that rule and nothing more. `begin()` opens a session with the person and the call state, `arrival()` decides what an incoming envelope means while the call is connected, and `acknowledge()` returns the line to say.
