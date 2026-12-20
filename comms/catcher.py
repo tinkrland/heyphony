@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from comms import envelope, gates, intake, media, registry, replies
+from comms import otp as otpreader
 from comms.recognica import cards as cardbook
 
 ALIASES = {"mail": "email"}
@@ -83,6 +84,19 @@ def _attachments(payload):
         out.append(media.part(media.kind_for(mime, name), url=url, mime=mime, name=name,
                               size=item.get("size") or item.get("length"), id=held))
     return media.parts(out)
+
+
+def read_code(entry):
+    """read a verification code out of a stored inbound, in place, and say nothing when there is none.
+
+    a code is read at the seam, where the body is already in hand and nothing has been written yet. the body
+    stays as it arrived, and the code travels beside it with the sentence that protects it, so a digest or a
+    log can use `redacted` instead of the raw text.
+    """
+    found = otpreader.detect(entry.get("body"), sender=entry.get("sender"), subject=entry.get("subject"))
+    if found.get("found"):
+        entry["otp"] = {**found, "redacted": otpreader.redacted(entry.get("body"), found["code"])}
+    return found
 
 
 def _waha_media(payload):
@@ -267,6 +281,7 @@ def make_handler(path=None, env=None):
             known = cardbook.resolve(cardbook.load(env), entry["channel"], entry["sender"] or "")
             if known.get("card"):
                 entry["card"] = known["card"]
+            read_code(entry)
             # one message, once: a carrier retrying a post it already delivered is an ack, not a second message
             return intake.accept(entry, path, env)
 

@@ -4084,5 +4084,91 @@ class TestWhatsappGroupsAreRoomsTheHumanAdopted(unittest.TestCase):
         self.assertIsNone(entry["thread"])
 
 
+class TestACodeIsFoundTheWayAPhoneFindsOne(unittest.TestCase):
+    """a phone offers the digits instead of the paragraph; the hard part is not finding the wrong ones."""
+
+    def setUp(self):
+        from comms import otp
+        self.otp = otp
+
+    def test_a_plain_verification_code_is_certain(self):
+        said = self.otp.detect("Your verification code is 483920. It expires in 10 minutes.")
+        self.assertTrue(said["found"])
+        self.assertEqual(said["code"], "483920")
+        self.assertEqual(said["confidence"], "certain")
+        self.assertTrue(said["sensitive"])
+
+    def test_a_letters_and_digits_code_is_found(self):
+        said = self.otp.detect("G-772913 is your Google verification code.")
+        self.assertTrue(said["found"])
+        self.assertEqual(said["code"], "772913")
+
+    def test_a_four_digit_pin_is_a_code_and_not_a_year(self):
+        self.assertEqual(self.otp.detect("Your code: 5561. Do not share it.")["code"], "5561")
+
+    def test_digits_with_no_verification_wording_are_not_a_code(self):
+        said = self.otp.detect("Order 483920 has shipped.")
+        self.assertFalse(said["found"])
+        self.assertIn("no verification wording", said["why"])
+
+    def test_a_phone_number_near_the_wording_is_not_a_code(self):
+        # a code shape stops at eight digits, so a telephone number never becomes a candidate at all
+        said = self.otp.detect("Call +1 5551234567 about your verification code.")
+        self.assertFalse(said["found"])
+
+    def test_a_year_near_the_wording_is_not_a_code(self):
+        self.assertFalse(self.otp.detect("Your verification code for 2024 is missing.")["found"])
+
+    def test_an_amount_is_not_a_code(self):
+        said = self.otp.detect("Pay $4999 and then your verification code arrives.")
+        self.assertFalse(said["found"])
+
+    def test_a_leading_zero_id_is_not_a_code(self):
+        self.assertFalse(self.otp.detect("Reference 0024519 for your verification code.")["found"])
+
+    def test_two_codes_as_close_as_each_other_are_refused_rather_than_picked(self):
+        said = self.otp.detect("Use 111222 or 333444 as your one-time code.")
+        self.assertFalse(said["found"])
+        self.assertEqual(sorted(said["candidates"]), ["111222", "333444"])
+
+    def test_a_bare_code_word_makes_it_likely_and_never_certain(self):
+        said = self.otp.detect("Your order code 12345 is ready.")
+        self.assertTrue(said["found"])
+        self.assertEqual(said["confidence"], "likely")
+
+    def test_redacted_keeps_the_first_two_digits_and_masks_the_rest(self):
+        self.assertEqual(self.otp.redacted("Your verification code is 483920.", "483920"),
+                         "Your verification code is 48****.")
+
+    def test_a_code_is_not_relayed_into_a_group(self):
+        said = self.otp.relay({"found": True}, channel="whatsapp", to="120363000000@g.us")
+        self.assertFalse(said["ok"])
+        self.assertIn("group", said["why"])
+
+    def test_a_code_is_not_relayed_to_anybody_but_the_owner(self):
+        said = self.otp.relay({"found": True}, channel="sms", to="+15550000001", owner="+15551234567")
+        self.assertFalse(said["ok"])
+        self.assertTrue(self.otp.relay({"found": True}, channel="sms", to="+15551234567",
+                                       owner="+15551234567")["ok"])
+
+    def test_a_message_that_is_not_a_code_is_not_protected(self):
+        self.assertTrue(self.otp.relay({"found": False}, channel="whatsapp", to="1203@g.us")["ok"])
+
+    def test_the_catcher_stamps_a_code_onto_the_stored_message(self):
+        from comms import catcher
+        entry = {"channel": "sms", "sender": "+15551234567", "body": "Your verification code is 908172",
+                 "subject": None}
+        said = catcher.read_code(entry)
+        self.assertTrue(said["found"])
+        self.assertEqual(entry["otp"]["code"], "908172")
+        self.assertEqual(entry["otp"]["redacted"], "Your verification code is 90****")
+
+    def test_an_ordinary_message_is_stamped_with_nothing(self):
+        from comms import catcher
+        entry = {"channel": "sms", "sender": "+15551234567", "body": "see you at six", "subject": None}
+        catcher.read_code(entry)
+        self.assertNotIn("otp", entry)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

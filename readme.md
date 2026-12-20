@@ -295,6 +295,14 @@ the same human is a group chat about project one, a dm about something else, and
 
 whatsapp refused every group, on the rule that a room is not somebody asking. that was right about strangers and wrong about the case people have: a group the human already runs with the agent. so a group is admitted by being named in `HEYPHONY_WHATSAPP_GROUPS`, and the member speaking inside it still has to pass the digits whitelist, because a known room does not make every member known. broadcast lists and channels stay refused. in a group envelope the sender is the participant and the thread is the room, so a card resolves the person and a reply goes back into the group.
 
+### a code is read the way a phone reads one
+
+a verification code is a moment with a deadline: the signup is waiting, the code expires, and an agent that files it as an ordinary message finds it four minutes late. `comms/otp.py` does what the notification shade does, and the hard part is not finding digits, it is not finding the wrong ones.
+
+so a code has to sit inside a keyword's window, and the digits have to survive the shapes that are somebody else's number. a code shape stops at eight digits, which is why a telephone number never becomes a candidate, and inside that bound a year, a leading-zero reference and anything glued to a currency sign, a url or an address are refused. two candidates as close to the wording as each other are refused out loud rather than picked, because picking wrong here means typing a stranger's number into a login form. a bare "code" can only ever make a code `likely`; the phrases that open an account make it `certain`.
+
+the catcher reads one at the seam, where the body is in hand and nothing is written yet, and stamps `otp` onto the stored message with a `redacted` copy for logs and digests. `relay()` refuses to carry a code into a group, a broadcast list, or to anybody but the owner: a code quoted into a group is a code given away.
+
 ### a picture that arrives mid-call
 
 the sentence this exists for is ordinary: you are on a call, the person says "this is hard to explain, I just sent you the screenshot on whatsapp", and a good answer is "got it, the invoice" without the call stopping. `comms/live.py` is that rule and nothing more. `begin()` opens a session with the person and the call state, `arrival()` decides what an incoming envelope means while the call is connected, and `acknowledge()` returns the line to say.
