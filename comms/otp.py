@@ -14,6 +14,12 @@ picking wrong here means typing a stranger's phone number into a login form.
 and a code is a secret with a short life. `detect` says so, `redacted` is what a log or a digest should
 store, and `relay` refuses to carry one anywhere except to the owner who asked for it, because a code
 quoted into a group is a code given away.
+
+`open_code` and `use` are the other half, and they exist because a code that is only found is a code somebody
+still has to carry: a signup is waiting, and the agent that reads the code is the thing that has to hand it
+over. so a code is held for one purpose, for a few minutes, and once. the purpose is part of the key, because
+two signups running at once must not swap codes, and a second use is refused rather than replayed, because a
+code that works twice is a code that was copied somewhere.
 """
 import re
 
@@ -143,6 +149,49 @@ def redacted(body, code=None, show=2):
         return text.replace(said, "*" * len(said))
     masked = said[:show] + "*" * (len(said) - show)
     return text.replace(said, masked)
+
+
+# a code is good for minutes, not for a session. the number is the one services actually use; it is short on
+# purpose, and an expired code is refused rather than offered with a warning.
+DEFAULT_TTL = 300
+USE_REFUSED = {
+    "expired": "the code expired before it was used: the service has already sent another, or will",
+    "used": "the code was already used once, and a code that works twice is a code that was copied somewhere",
+    "purpose": "this code was read for a different purpose, and swapping two signups is how the wrong account opens",
+    "none": "there is no code held for this purpose",
+}
+
+
+def open_code(detected, purpose, now=None, ttl=DEFAULT_TTL):
+    """hold a found code for the one thing that asked for it, and hand back the handle rather than the code."""
+    import time as _time
+    if not (detected or {}).get("found"):
+        return {"ok": False, "why": "none", "detail": USE_REFUSED["none"]}
+    said = str(purpose or "").strip()
+    if not said:
+        return {"ok": False, "why": "purpose", "detail": "a code is held for a purpose: name the signup it is for"}
+    issued = now if now is not None else int(_time.time())
+    return {"ok": True, "purpose": said, "code": detected["code"], "issued_at": int(issued),
+            "expires_at": int(issued) + int(ttl), "used": False, "ttl": int(ttl),
+            "masked": redacted(detected["code"], detected["code"]),
+            "means": "held for one purpose and a few minutes; use() spends it once"}
+
+
+def use(held, purpose, now=None):
+    """spend the held code on the purpose it was opened for. once, before it expires, or not at all."""
+    import time as _time
+    if not (held or {}).get("ok"):
+        return {"ok": False, "why": "none", "detail": USE_REFUSED["none"]}
+    if str(purpose or "").strip() != held.get("purpose"):
+        return {"ok": False, "why": "purpose", "detail": USE_REFUSED["purpose"]}
+    at = now if now is not None else int(_time.time())
+    if held.get("used"):
+        return {"ok": False, "why": "used", "detail": USE_REFUSED["used"]}
+    if at >= int(held.get("expires_at") or 0):
+        return {"ok": False, "why": "expired", "detail": USE_REFUSED["expired"]}
+    held["used"] = True
+    return {"ok": True, "code": held["code"], "purpose": held["purpose"],
+            "expires_at": held["expires_at"], "means": "spent: this handle cannot produce it again"}
 
 
 def relay(detected, channel=None, to=None, owner=None):

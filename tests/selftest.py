@@ -4170,5 +4170,97 @@ class TestACodeIsFoundTheWayAPhoneFindsOne(unittest.TestCase):
         self.assertNotIn("otp", entry)
 
 
+class TestACodeIsHeldForOnePurposeAndSpentOnce(unittest.TestCase):
+    """finding a code is half of it; the signup that asked is still waiting for somebody to type it."""
+
+    def setUp(self):
+        from comms import otp
+        self.otp = otp
+        self.found = otp.detect("Your verification code is 483920.")
+
+    def test_a_found_code_is_held_masked_and_with_an_expiry(self):
+        held = self.otp.open_code(self.found, "figma signup", now=1000)
+        self.assertTrue(held["ok"])
+        self.assertEqual(held["masked"], "48****")
+        self.assertEqual(held["expires_at"], 1300)
+
+    def test_the_code_comes_out_once(self):
+        held = self.otp.open_code(self.found, "figma signup", now=1000)
+        first = self.otp.use(held, "figma signup", now=1100)
+        self.assertTrue(first["ok"])
+        self.assertEqual(first["code"], "483920")
+        self.assertEqual(self.otp.use(held, "figma signup", now=1200)["why"], "used")
+
+    def test_an_expired_code_is_refused_rather_than_offered_with_a_warning(self):
+        held = self.otp.open_code(self.found, "figma signup", now=1000)
+        self.assertEqual(self.otp.use(held, "figma signup", now=1300)["why"], "expired")
+
+    def test_two_signups_do_not_swap_codes(self):
+        held = self.otp.open_code(self.found, "figma signup", now=1000)
+        self.assertEqual(self.otp.use(held, "linear signup", now=1100)["why"], "purpose")
+
+    def test_a_held_code_needs_a_purpose_and_a_found_code(self):
+        self.assertFalse(self.otp.open_code(self.found, "")["ok"])
+        self.assertFalse(self.otp.open_code({"found": False}, "figma signup")["ok"])
+
+    def test_using_nothing_is_refused_by_name(self):
+        self.assertEqual(self.otp.use({"ok": False}, "figma signup")["why"], "none")
+
+
+class TestACardSaysWhichRoomsSomebodyIsIn(unittest.TestCase):
+    """a contact page that cannot say which groups somebody is in makes the agent ask a question it should know."""
+
+    def setUp(self):
+        from comms.recognica import cards
+        self.cards = cards
+        self.book = [cards.new("Ada", {"whatsapp": ["15551234567@c.us"], "telegram": ["ada"]})]
+
+    def test_a_stated_room_shows_on_the_card(self):
+        book, said = self.cards.join(self.book, "ada", "whatsapp", "120363000000@g.us", "the build")
+        self.assertTrue(said["ok"])
+        rows = self.cards.person(book, "ada")["part_of"]
+        self.assertEqual([(r["channel"], r["group"], r["how"]) for r in rows],
+                         [("whatsapp", "120363000000@g.us", "stated")])
+        self.assertEqual(rows[0]["name"], "the build")
+
+    def test_joining_the_same_room_twice_is_one_row(self):
+        book, _ = self.cards.join(self.book, "ada", "whatsapp", "120363000000@g.us", "the build")
+        book, said = self.cards.join(book, "ada", "whatsapp", "120363000000@g.us")
+        self.assertTrue(said["ok"])
+        self.assertEqual(len(self.cards.person(book, "ada")["part_of"]), 1)
+
+    def test_a_room_they_spoke_in_is_evidence_and_not_membership(self):
+        events = [{"channel": "whatsapp", "sender": "15551234567@c.us", "thread": "999@g.us", "at": 5}]
+        rows = self.cards.person(self.book, "ada", events=events)["part_of"]
+        self.assertEqual([(r["group"], r["how"]) for r in rows], [("999@g.us", "seen")])
+
+    def test_a_direct_thread_is_not_a_room(self):
+        events = [{"channel": "whatsapp", "sender": "15551234567@c.us", "thread": "15551234567@c.us", "at": 5}]
+        self.assertEqual(self.cards.person(self.book, "ada", events=events)["part_of"], [])
+
+    def test_a_telegram_supergroup_is_recognised_by_its_negative_id(self):
+        events = [{"channel": "telegram", "sender": "ada", "thread": "-1001234567890", "at": 5}]
+        rows = self.cards.person(self.book, "ada", events=events)["part_of"]
+        self.assertEqual(rows[0]["group"], "-1001234567890")
+
+    def test_an_event_that_says_it_is_a_group_is_believed_on_any_lane(self):
+        self.assertTrue(self.cards.is_group("sms", "the-build", {"group": True}))
+        self.assertFalse(self.cards.is_group("sms", "the-build"))
+
+    def test_leaving_a_room_takes_the_row_and_nothing_else(self):
+        book, _ = self.cards.join(self.book, "ada", "whatsapp", "120363000000@g.us", "the build")
+        book, said = self.cards.leave(book, "ada", "whatsapp", "120363000000@g.us")
+        self.assertTrue(said["ok"])
+        self.assertEqual(self.cards.person(book, "ada")["part_of"], [])
+        self.assertEqual(self.cards.person(book, "ada")["surfaces"], ["telegram", "whatsapp"])
+
+    def test_a_room_with_no_id_is_refused(self):
+        self.assertFalse(self.cards.join(self.book, "ada", "whatsapp", "")[1]["ok"])
+
+    def test_a_room_on_a_lane_that_does_not_exist_is_refused_by_name(self):
+        said = self.cards.join(self.book, "ada", "telegramx", "1")[1]
+        self.assertEqual(said["why"], "no-such-lane")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

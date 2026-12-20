@@ -303,6 +303,14 @@ so a code has to sit inside a keyword's window, and the digits have to survive t
 
 the catcher reads one at the seam, where the body is in hand and nothing is written yet, and stamps `otp` onto the stored message with a `redacted` copy for logs and digests. `relay()` refuses to carry a code into a group, a broadcast list, or to anybody but the owner: a code quoted into a group is a code given away.
 
+### a code that is held, not just found
+
+finding a code is half of it: the signup that asked is still waiting for somebody to type it. `open_code` holds a found code for one purpose and a few minutes and hands back a masked handle, and `use` spends it once, before it expires, on that purpose only. two signups running at once must not swap codes, and a code that works twice is a code that was copied somewhere, so a second use is refused by name rather than replayed.
+
+### a contact page says which rooms somebody is in
+
+a card lists `part_of`: the groups that person is in, per lane, because a room looks different everywhere (whatsapp ends `@g.us`, telegram's id is negative, signal's is a group id). `join` records membership the carrier told us about and `leave` takes it away; a room somebody merely spoke in is `seen` rather than `stated`, and the two are kept apart in `how`, because a person who left yesterday was still seen last week.
+
 ### a picture that arrives mid-call
 
 the sentence this exists for is ordinary: you are on a call, the person says "this is hard to explain, I just sent you the screenshot on whatsapp", and a good answer is "got it, the invoice" without the call stopping. `comms/live.py` is that rule and nothing more. `begin()` opens a session with the person and the call state, `arrival()` decides what an incoming envelope means while the call is connected, and `acknowledge()` returns the line to say.

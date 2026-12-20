@@ -402,6 +402,7 @@ def person(cards, card_id, events=None, limit=12, project=None):
             "numbers": _identifiers(card)[0], "emails": _identifiers(card)[1],
             "handles": _identifiers(card)[2],
             "surfaces": sorted(_stated(card)),
+            "part_of": part_of(card, events),
             "means": ("one person, whatever they are reachable at: the rails under `on` are stored, the "
                       "ones under `could_reach` are where that number or address can hold an account")}
     buckets = {}
@@ -529,6 +530,85 @@ def project_of(card, event):
             if thread in row.get("threads", []):
                 return pid
     return UNSORTED
+
+
+# a group is a room with an id the carrier owns, and the id looks different per lane: whatsapp ends @g.us,
+# telegram's is a negative number, signal's is a group id, and a lane that says so on the event is believed.
+GROUP_SHAPES = {
+    "whatsapp": lambda said: str(said).endswith("@g.us"),
+    "telegram": lambda said: str(said).startswith("-"),
+    "signal": lambda said: bool(re.fullmatch(r"[A-Za-z0-9+/=_-]{16,}", str(said))),
+}
+
+
+def is_group(channel, thread, event=None):
+    """whether this thread is a room rather than one person, from the lane's own shape or the event's word."""
+    if event is not None and event.get("group") is True:
+        return True
+    shape = GROUP_SHAPES.get(str(channel or "").strip().lower())
+    return bool(shape and thread and shape(thread))
+
+
+def join(cards, card_id, channel, group, name=None):
+    """record that this person is in a group on that lane. the id is the carrier's, and it is required."""
+    card = next((c for c in cards if c["id"] == card_id), None)
+    if card is None:
+        return cards, {"ok": False, "why": f"no card {card_id!r}"}
+    channel = str(channel or "").strip().lower()
+    if channel not in channels():
+        return cards, {"ok": False, "why": "no-such-lane", "detail": REFUSED["no-such-lane"],
+                       "channel": channel, "known": list(channels())}
+    said = str(group or "").strip()
+    if not said:
+        return cards, {"ok": False, "why": "a group needs the carrier's own id, or the row names nothing"}
+    rows = card.setdefault("groups", [])
+    row = next((g for g in rows if g.get("channel") == channel and str(g.get("id")) == said), None)
+    if row is None:
+        row = {"channel": channel, "id": said, "name": str(name or "").strip()}
+        rows.append(row)
+    elif name:
+        row["name"] = str(name).strip()
+    return cards, {"ok": True, "card": card["id"], "part_of": row,
+                   "means": "this person is in that room, and the row shows on their card"}
+
+
+def leave(cards, card_id, channel, group):
+    """they left, or the room was deleted: the row goes, and nothing else about them changes."""
+    card = next((c for c in cards if c["id"] == card_id), None)
+    if card is None:
+        return cards, {"ok": False, "why": f"no card {card_id!r}"}
+    channel = str(channel or "").strip().lower()
+    said = str(group or "").strip()
+    before = len(card.get("groups") or [])
+    card["groups"] = [g for g in (card.get("groups") or [])
+                      if not (g.get("channel") == channel and str(g.get("id")) == said)]
+    return cards, {"ok": len(card["groups"]) != before, "card": card["id"],
+                   "why": None if len(card["groups"]) != before else "they were not in that room"}
+
+
+def part_of(card, events=None):
+    """the rooms this person is in, per lane: the ones the card states, and the ones they were seen in.
+
+    the two are kept apart in `how`, because they are different facts. `stated` means somebody put them in
+    that room. `seen` means they spoke there and the card was never told, which is evidence and not
+    membership: a person who left yesterday was still seen last week.
+    """
+    rows = {}
+    for held in card.get("groups") or []:
+        key = (held.get("channel"), str(held.get("id")))
+        rows[key] = {"channel": held.get("channel"), "group": str(held.get("id")),
+                     "name": held.get("name") or "", "how": "stated", "last": None}
+    for event in events or []:
+        channel = event.get("channel")
+        thread = event.get("thread")
+        if not thread or not is_group(channel, thread, event):
+            continue
+        key = (channel, str(thread))
+        row = rows.setdefault(key, {"channel": channel, "group": str(thread),
+                                    "name": event.get("group_name") or "", "how": "seen", "last": 0.0})
+        if row["how"] == "seen":
+            row["last"] = max(row.get("last") or 0.0, _when(event))
+    return sorted(rows.values(), key=lambda row: (row["channel"] or "", row["group"]))
 
 
 def _when(event):
