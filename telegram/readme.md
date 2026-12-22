@@ -62,3 +62,7 @@ to a guest we intend to burn.
 TELEGRAM_BOT_TOKEN=...  TELEGRAM_WEBHOOK_SECRET=...  TELEGRAM_ALLOWED_CHATS=12345678,87654321
 bin/comms serve --port 8098    # /telegram joins /email /imessage /whatsapp /slack
 ```
+
+## media and quotes
+
+an album arrives as several updates sharing `media_group_id`, which telegram keeps in the payload; each update is its own message and the id is how a reader joins them. a reply carries the whole message it answers in `reply_to_message`, so `reply_to` is that message's id rather than the arrival's own. outbound: one picture is `sendPhoto`, several of one kind are `sendMediaGroup` (2 to 10, and mixed kinds are refused because telegram will not group them), and a quote rides `reply_parameters` on a text or a single picture. the album call has no reply parameter, so a quoted album is refused instead of sent.

@@ -39,3 +39,7 @@ attachments are named by their `downloadUri`, and opening one needs the app's to
 carries the url and the note rather than fetching it. card presses are not claimed: the event type is
 recognised and answered with an empty response, which google reads as "no answer", rather than with an
 error, which it reads as a broken app.
+
+## media and threads
+
+an inbound message carries an `attachment` array, so several attachments arrive together with a `downloadUri` each that needs the app's own token to open. outbound is the asymmetric half: chat uploads bytes to `spaces/{space}/attachments` and then names the result by an upload token, which is two requests and this mouth carries one, so a url is refused with that reason. a drive file needs no upload, so `drive:<id>` is the attachment this lane accepts. a reply names `thread.name` and sets `messageReplyOption` to fall back to a new thread rather than fail when the thread is gone.

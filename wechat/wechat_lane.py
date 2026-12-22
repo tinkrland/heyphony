@@ -191,3 +191,22 @@ def reply_plan(text, env=None):
             "url": f"https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key={key}",
             "body": {"msgtype": "text", "text": {"content": text}},
             "means": "a group robot answers a room and not a person, and wecom returns errcode 0 for ok"}
+
+def media_plan(text="", env=None, reply_to=None):
+    """the group robot takes one image per message, as base64 with its md5, and quotes nothing.
+
+    read from tencent's own robot page: msgtype image with base64 and md5 of the bytes before encoding, 2M
+    before encoding, jpg or png only. there is no video, no file, no second attachment and no reply parameter,
+    so this refuses a list and refuses a quote instead of sending something that looks like it honoured them.
+    """
+    env = env if env is not None else os.environ
+    if not env.get("WECOM_ROBOT_KEY"):
+        return {"sendable": False, "why": "WECOM_ROBOT_KEY unset: the group robot is closed"}
+    if str(reply_to or "").strip():
+        return {"sendable": False,
+                "why": "the wecom group robot has no reply or quote parameter, so a quoted reply would arrive "
+                       "as an ordinary message in the room"}
+    return {"sendable": False,
+            "why": "the group robot's image message is base64 bytes with an md5, jpg or png, 2M before encoding, "
+                   "one per message: a url is not something this endpoint accepts and this mouth does not hold bytes",
+            "needs": "a caller holding the bytes, or the app-message route rather than the robot webhook"}

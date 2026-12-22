@@ -146,7 +146,8 @@ def handle(raw_body, headers, env=None):
         shaped = envelope.envelope(
             "messenger", id=str(message.get("mid") or ""),
             sender=psid, recipient=page, subject=None, body=body, media=held,
-            at=event.get("timestamp"), thread=psid, reply_to=None)
+            at=event.get("timestamp"), thread=psid,
+            reply_to=str((message.get("reply_to") or {}).get("mid") or ""))
     if shaped is None:
         return {"status": 200, "body": {"dropped": REFUSED["echo"]}}
     said = {"status": 200, "body": {"ok": True, "envelope": shaped}}
@@ -156,7 +157,7 @@ def handle(raw_body, headers, env=None):
     return said
 
 
-def reply_plan(psid, text, env=None):
+def reply_plan(psid, text, env=None, reply_to=None):
     """the page answers the psid it was given, inside the standard window."""
     env = env if env is not None else os.environ
     token = env.get("MESSENGER_PAGE_TOKEN", "")
@@ -167,5 +168,45 @@ def reply_plan(psid, text, env=None):
     return {"sendable": True, "url": GRAPH, "method": "POST",
             "headers": {"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
             "body": {"recipient": {"id": str(psid)}, "messaging_type": "RESPONSE",
-                     "message": {"text": text}},
+                     "message": {"text": text, **_reply_to(reply_to)}},
             "means": "the page answers the person who wrote to it, within the standard 24 hour window"}
+
+ATTACHMENT_KINDS = {"image": "photo", "video": "video", "audio": "audio", "file": "file"}
+
+
+def _reply_to(mid=None):
+    """meta quotes by mid, which is the id the inbound message carried."""
+    said = str(mid or "").strip()
+    return {"reply_to": {"mid": said}} if said else {}
+
+
+def media_plan(psid, urls, caption="", env=None, reply_to=None):
+    """one attachment per message is meta's rule, so several attachments are several sends.
+
+    the send api takes a single `attachment` object, so a plan for three pictures is not one request and this
+    refuses rather than sending the first and reporting a success that covered a third of what was asked.
+    """
+    env = env if env is not None else os.environ
+    token = env.get("MESSENGER_PAGE_TOKEN", "")
+    if not token:
+        return {"sendable": False, "why": "MESSENGER_PAGE_TOKEN unset: the page cannot answer as itself"}
+    if not str(psid or "").strip():
+        return {"sendable": False, "why": "no psid to answer: messenger replies to the sender id the event carried"}
+    held = [str(u).strip() for u in (urls or []) if str(u or "").strip()]
+    if not held:
+        return {"sendable": False, "why": "no attachment to send: a media plan with no url is a text message"}
+    if len(held) > 1:
+        return {"sendable": False,
+                "why": f"the send api takes one attachment per message, so {len(held)} attachments is "
+                       f"{len(held)} sends and this mouth carries one",
+                "needs": "send them one at a time, in order, so the conversation reads as it was meant"}
+    url = held[0]
+    said = str(url).lower().split("?")[0]
+    kind = "image" if said.endswith((".jpg", ".jpeg", ".png", ".gif", ".webp")) else (
+        "video" if said.endswith((".mp4", ".mov", ".webm")) else "file")
+    return {"sendable": True, "url": GRAPH, "method": "POST",
+            "headers": {"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+            "body": {"recipient": {"id": str(psid)}, "messaging_type": "RESPONSE",
+                     "message": {"attachment": {"type": kind, "payload": {"url": url, "is_reusable": True}},
+                                 **_reply_to(reply_to)}},
+            "means": "the page sends meta a url it fetches itself, inside the standard 24 hour window"}

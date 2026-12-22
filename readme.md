@@ -203,6 +203,8 @@ every lane normalises to the same entry: an id, a channel, a direction, a sender
 
 the envelope is also where the refusals live. a payload that cannot be normalised is stored with its raw bytes and a reason, never dropped, because "the webhook fired and we could not read it" is a fact worth keeping. and the refusals themselves are a fixed list rather than a judgement made per lane: a voip did is not a verification channel, texts do not arrive over sip, a group is never whitelisted, a monitoring lane does not get a mouth, and no official api means no lane rather than a scraper in borrowed cookies.
 
+a message is not always one message: telegram sends an album as several updates sharing `media_group_id`, line holds five message objects per request, google chat carries an attachment array, meta takes one attachment per send, and the wecom robot takes base64 bytes rather than a url. the mouth asks each lane for its own `media_plan`, so a picture that cannot go is refused by the lane that knows why.
+
 ### a photo with no caption is still a message
 
 the envelope held text and nothing else, and fifteen carriers made that a lie in three different ways: a

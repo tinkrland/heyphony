@@ -1756,11 +1756,11 @@ class TestOneMouthThirteenCarriers(unittest.TestCase):
 
     def test_a_lane_that_takes_no_image_refuses_rather_than_dropping_it(self):
         """silently sending the text is the failure this refuses: the caller would think the picture went too."""
-        env = {"TELEGRAM_BOT_TOKEN": "t"}
-        said = self.mouth.plan("telegram", to="1", text="hi", image="https://cdn.example.com/x.png", env=env)
+        env = {"VIBER_AUTH_TOKEN": "t"}
+        said = self.mouth.plan("viber", to="1", text="hi", image="https://cdn.example.com/x.png", env=env)
         self.assertFalse(said["sendable"])
         self.assertIn("reads as sent", said["why"])
-        self.assertTrue(self.mouth.plan("telegram", to="1", text="hi", env=env)["sendable"],
+        self.assertTrue(self.mouth.plan("viber", to="1", text="hi", env=env)["sendable"],
                         "the same call without an image still goes")
 
     def test_what_the_lane_said_about_its_own_plan_survives_the_mouth(self):
@@ -1805,7 +1805,7 @@ class TestOneMouthThirteenCarriers(unittest.TestCase):
         buffer = io.StringIO()
         with mock.patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": "t"}, clear=False):
             with contextlib.redirect_stdout(buffer):
-                code = cli.main(["say", "--lane", "telegram", "--to", "1", "--text", "hi",
+                code = cli.main(["say", "--lane", "viber", "--to", "1", "--text", "hi",
                                  "--image", "https://cdn.example.com/x.png"])
         said = json.loads(buffer.getvalue())
         self.assertEqual(code, 1)
@@ -1819,13 +1819,27 @@ class TestOneMouthThirteenCarriers(unittest.TestCase):
             if not row["mouth"]:
                 self.assertFalse(row["image"], f"{name} has no mouth and cannot take an image")
                 continue
-            said = self.mouth.plan(name, to="1", text="hi", token="cb", image="https://cdn.example.com/x.png",
-                                   env={})
-            refused_for_the_image = "has no image in its" in str(said.get("why") or "")
-            self.assertEqual(row["image"], not refused_for_the_image,
-                             f"{name} is listed image={row['image']} and plan says {said.get('why')!r}")
+            # every gate open, because this compares a capability with a plan rather than a closed lane with one
+            open_gates = {var: "x" for spec in registry.lanes().values() for var in envelope.gates(spec)}
+            # waha's base url is not a gate: it is the session's own address, so the comparison sets it too
+            open_gates.update({"WAHA_URL": "https://waha.example.com", "WAHA_SESSION": "default"})
+            target = "spaces/A" if name == "googlechat" else "1"
+            said = self.mouth.plan(name, to=target, text="hi", token="cb",
+                                   image="https://cdn.example.com/x.png", env=open_gates)
+            why = str(said.get("why") or "")
+            if row["image"]:
+                # a lane listed as carrying a picture has to build a plan, not refuse the attachment
+                # a lane that carries an attachment either builds the plan or explains what this particular
+                # attachment needs; either way it never sends the text alone and calls it sent
+                self.assertTrue(said.get("sendable") or "attachment" in why,
+                                f"{name} is listed image=True and plan says {why!r}")
+            else:
+                self.assertFalse(said.get("sendable"), f"{name} is listed image=False and a plan sent one anyway")
+                self.assertTrue(why, f"{name} refuses a picture without saying why")
         self.assertTrue(inv["kakaotalk"]["image"], "kakaotalk builds a simpleImage bubble")
-        self.assertFalse(inv["telegram"]["image"], "telegram has a sendPhoto shape this mouth has not built")
+        self.assertTrue(inv["telegram"]["image"], "telegram sends a photo or an album through its own media plan")
+        self.assertFalse(inv["wechat"]["image"],
+                         "the wecom robot takes base64 bytes and this mouth carries urls, so it is listed honestly")
 
     def test_the_mouths_command_names_the_lanes_that_take_an_image(self):
         import unittest.mock as mock
@@ -1835,7 +1849,8 @@ class TestOneMouthThirteenCarriers(unittest.TestCase):
             code = cli.main(["mouths"])
         said = json.loads(buffer.getvalue())
         self.assertEqual(code, 0)
-        self.assertEqual(said["with_an_image"], ["kakaotalk", "whatsapp"])
+        self.assertEqual(said["with_an_image"],
+                         ["googlechat", "kakaotalk", "line", "messenger", "telegram", "whatsapp"])
 
     def test_the_page_names_the_mouth(self):
         page = (ROOT / "readme.md").read_text()
@@ -3630,10 +3645,11 @@ class TestWhatsappCanSendAPictureAndAReaction(unittest.TestCase):
     def test_the_inventory_says_whatsapp_carries_a_picture(self):
         self.assertTrue(self.mouth.mouths()["whatsapp"]["image"])
         self.assertTrue(self.mouth.mouths()["kakaotalk"]["image"])
-        self.assertFalse(self.mouth.mouths()["telegram"]["image"])
+        self.assertTrue(self.mouth.mouths()["telegram"]["image"], "telegram sends an album or a photo now")
+        self.assertFalse(self.mouth.mouths()["viber"]["image"])
 
     def test_an_image_on_a_lane_without_one_is_refused_rather_than_sent_as_text(self):
-        said = self.mouth.plan("telegram", to="1", text="hi", image="https://cdn.example.com/a.jpg", env=self.env)
+        said = self.mouth.plan("viber", to="1", text="hi", image="https://cdn.example.com/a.jpg", env=self.env)
         self.assertFalse(said["sendable"])
         self.assertIn("picture", said["why"])
 
@@ -4557,6 +4573,156 @@ class TestMessengerIsSignedByTheAppAndAnsweredByThePage(unittest.TestCase):
         self.assertEqual(plan["body"]["messaging_type"], "RESPONSE")
         self.assertFalse(self.lane.reply_plan("psid-1", "hi", env={})["sendable"])
         self.assertFalse(self.lane.reply_plan("", "hi", env=self.env)["sendable"])
+
+
+class TestTheFiveSurfacesCarryAttachmentsAndQuotes(unittest.TestCase):
+    """the owner's list: telegram, line, wechat, google chat and messenger, with media and a quote.
+
+    every fact here was read rather than remembered: telegram's reply_parameters and sendMediaGroup and
+    media_group_id from core.telegram.org/bots/api, line's quoteToken and five message objects from
+    line/line-bot-sdk-python's own models, chat's messageReplyOption and attachment array from the chat api's
+    discovery document, meta's hub handshake and send body from fbsamples/messenger-platform-samples, and the
+    wecom robot's base64+md5 2M image from tencent's own page.
+    """
+
+    def setUp(self):
+        from comms import mouth
+        self.mouth = mouth
+        self.env = {"TELEGRAM_BOT_TOKEN": "t", "LINE_CHANNEL_ACCESS_TOKEN": "l",
+                    "MESSENGER_PAGE_TOKEN": "m", "GOOGLE_CHAT_ACCESS_TOKEN": "g", "WECOM_ROBOT_KEY": "w"}
+
+    def test_telegram_answers_a_particular_message(self):
+        said = self.mouth.plan("telegram", to="9", text="hi", reply_to="42", env=self.env)
+        self.assertEqual(said["body"]["reply_parameters"]["message_id"], 42)
+        self.assertTrue(said["body"]["reply_parameters"]["allow_sending_without_reply"],
+                        "a quote whose target was deleted must still send rather than fail the reply")
+
+    def test_telegram_refuses_a_quote_that_is_not_a_message_id(self):
+        said = self.mouth.plan("telegram", to="9", text="hi", reply_to="abc", env=self.env)
+        self.assertFalse(said["sendable"])
+        self.assertIn("message id", said["why"])
+
+    def test_two_pictures_are_one_album_and_one_picture_is_a_photo(self):
+        album = self.mouth.plan("telegram", to="9", text="two", env=self.env,
+                                images=["https://x/a.jpg", "https://x/b.png"])
+        self.assertEqual(album["body"]["media"][0]["type"], "photo")
+        self.assertEqual(album["body"]["media"][0]["caption"], "two")
+        self.assertEqual(len(album["body"]["media"]), 2)
+        one = self.mouth.plan("telegram", to="9", text="", env=self.env, images=["https://x/a.pdf"])
+        self.assertEqual(one["body"]["document"], "https://x/a.pdf")
+
+    def test_an_album_of_mixed_kinds_is_refused_because_telegram_will_not_group_them(self):
+        said = self.mouth.plan("telegram", to="9", text="", env=self.env,
+                               images=["https://x/a.jpg", "https://x/b.pdf"])
+        self.assertFalse(said["sendable"])
+        self.assertIn("one kind", said["why"])
+
+    def test_an_album_cannot_also_answer_a_message(self):
+        said = self.mouth.plan("telegram", to="9", text="", env=self.env,
+                               images=["https://x/a.jpg", "https://x/b.jpg"], reply_to="42")
+        self.assertFalse(said["sendable"])
+        self.assertIn("no reply parameter", said["why"])
+
+    def test_line_quotes_with_the_token_the_message_carried(self):
+        said = self.mouth.plan("line", to="U1", text="hi", reply_to="q1", token="rt", env=self.env)
+        self.assertEqual(said["body"]["messages"][0]["quoteToken"], "q1")
+        self.assertEqual(said["body"]["replyToken"], "rt")
+
+    def test_line_carries_five_messages_and_refuses_six(self):
+        five = self.mouth.plan("line", to="U1", text="", env=self.env,
+                               images=["https://x/%d.jpg" % n for n in range(5)])
+        self.assertEqual(len(five["body"]["messages"]), 5)
+        six = self.mouth.plan("line", to="U1", text="", env=self.env,
+                              images=["https://x/%d.jpg" % n for n in range(6)])
+        self.assertFalse(six["sendable"])
+        self.assertIn("a line request holds 5 message objects", six["why"],
+                      "the refusal is the request ceiling, not the caption pushing it over")
+
+    def test_line_sends_a_picture_as_an_image_object_and_a_document_as_a_file(self):
+        said = self.mouth.plan("line", to="U1", text="", env=self.env, images=["https://x/a.png", "https://x/a.pdf"])
+        kinds = [m["type"] for m in said["body"]["messages"]]
+        self.assertEqual(kinds, ["image", "file"])
+        self.assertEqual(said["body"]["messages"][0]["previewImageUrl"], "https://x/a.png")
+
+    def test_google_chat_replies_into_the_thread_and_names_the_fallback(self):
+        said = self.mouth.plan("googlechat", to="spaces/A", text="hi", thread="spaces/A/threads/T1", env=self.env)
+        self.assertEqual(said["body"]["thread"]["name"], "spaces/A/threads/T1")
+        self.assertEqual(said["body"]["messageReplyOption"], "REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD")
+
+    def test_google_chat_takes_a_drive_file_and_refuses_a_url_it_could_not_upload(self):
+        drive = self.mouth.plan("googlechat", to="spaces/A", text="", env=self.env, images=["drive:FILE1"])
+        self.assertEqual(drive["body"]["attachment"][0]["driveDataRef"]["driveFileId"], "FILE1")
+        url = self.mouth.plan("googlechat", to="spaces/A", text="", env=self.env, images=["https://x/a.jpg"])
+        self.assertFalse(url["sendable"])
+        self.assertIn("uploads bytes", url["why"])
+
+    def test_messenger_quotes_by_mid(self):
+        said = self.mouth.plan("messenger", to="p1", text="hi", reply_to="mid-1", env=self.env)
+        self.assertEqual(said["body"]["message"]["reply_to"]["mid"], "mid-1")
+
+    def test_messenger_sends_one_attachment_and_refuses_two(self):
+        one = self.mouth.plan("messenger", to="p1", text="", env=self.env, images=["https://x/a.jpg"])
+        self.assertEqual(one["body"]["message"]["attachment"]["type"], "image")
+        two = self.mouth.plan("messenger", to="p1", text="", env=self.env,
+                              images=["https://x/a.jpg", "https://x/b.jpg"])
+        self.assertFalse(two["sendable"])
+        self.assertIn("one attachment per message", two["why"])
+
+    def test_wechat_says_what_the_group_robot_will_not_take(self):
+        image = self.mouth.plan("wechat", text="", env=self.env, images=["https://x/a.jpg"])
+        self.assertFalse(image["sendable"])
+        self.assertIn("base64", image["why"])
+        quote = self.who_wechat(reply_to="m1")
+        self.assertFalse(quote["sendable"])
+        self.assertIn("no reply", quote["why"])
+
+    def who_wechat(self, reply_to=None):
+        from comms import registry
+        return registry._load("wechat").media_plan(text="", env=self.env, reply_to=reply_to)
+
+    def test_the_telegram_lane_reads_the_message_a_reply_answers(self):
+        from comms import registry
+        lane = registry._load("telegram")
+        update = {"update_id": 1, "message": {"message_id": 20, "date": 1, "text": "yes",
+                                             "chat": {"id": 9, "type": "private"},
+                                             "from": {"id": 9}, "reply_to_message": {"message_id": 11}}}
+        shaped = lane.normalize(update)
+        self.assertEqual(shaped["envelope"]["reply_to"], "11")
+
+    def test_a_telegram_album_keeps_the_carrier_group_id_in_the_raw_payload(self):
+        from comms import registry
+        lane = registry._load("telegram")
+        update = {"update_id": 2, "message": {"message_id": 21, "date": 1, "chat": {"id": 9, "type": "private"},
+                                             "from": {"id": 9}, "media_group_id": "alb-1",
+                                             "photo": [{"file_id": "f1", "file_size": 10, "width": 1, "height": 1}]}}
+        shaped = lane.normalize(update)
+        self.assertEqual(shaped["envelope"]["raw"]["message"]["media_group_id"], "alb-1")
+        self.assertEqual(len(shaped["envelope"]["media"]), 1)
+
+    def test_the_line_lane_reads_the_quote_token_and_keeps_the_window_separate(self):
+        from comms import registry
+        lane = registry._load("line")
+        event = {"type": "message", "replyToken": "rt-1",
+                 "source": {"type": "user", "userId": "U1"}, "timestamp": 1,
+                 "message": {"type": "image", "id": "m-1", "quoteToken": "q-1"}}
+        shaped = lane.normalize({"events": [event]})
+        self.assertEqual(shaped["envelope"]["reply_to"], "q-1")
+        self.assertEqual(shaped["reply_token"], "rt-1")
+
+    def test_the_messenger_lane_reads_the_mid_a_reply_answers(self):
+        from comms import registry
+        lane = registry._load("messenger")
+        entry = {"id": "PAGE", "time": 1, "messaging": [{"sender": {"id": "PSID"}, "recipient": {"id": "PAGE"},
+                                                        "timestamp": 1,
+                                                        "message": {"mid": "m-1", "text": "ok",
+                                                                    "reply_to": {"mid": "m-0"}}}]}
+        import hashlib
+        import hmac as hmaclib
+        import json as jsonlib
+        raw = jsonlib.dumps({"object": "page", "entry": [entry]})
+        digest = hmaclib.new(b"s", raw.encode(), hashlib.sha256).hexdigest()
+        said = lane.handle(raw, {"x-hub-signature-256": f"sha256={digest}"}, env={"MESSENGER_APP_SECRET": "s"})
+        self.assertEqual(said["body"]["envelope"]["reply_to"], "m-0")
 
 
 if __name__ == "__main__":

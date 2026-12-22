@@ -102,7 +102,9 @@ def normalize(payload):
         "media": held,
         "at": event.get("timestamp"),
         "thread": sender,
-        "reply_to": event.get("replyToken") or "",
+        # line quotes with a token the message carried, and answers inside a window with a different token.
+        # reply_to is the quote target; reply_token below is the window. they are not the same thing.
+        "reply_to": (message.get("quoteToken") or "") if isinstance(message, dict) else "",
         "raw": event,
     }, "reply_token": event.get("replyToken") or ""}
 
@@ -127,13 +129,19 @@ def handle(raw_body, headers, env=None):
     return {"status": 200, "body": {"ok": True, "envelope": shaped["envelope"]}}
 
 
-def reply_plan(user_id, text, reply_token="", env=None):
+IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".gif", ".webp")
+
+
+def reply_plan(user_id, text, reply_token="", env=None, reply_to=None):
     """a reply token is single use, so this is a plan with a fallback rather than one call."""
     env = env if env is not None else os.environ
     token = env.get("LINE_CHANNEL_ACCESS_TOKEN")
     if not token:
         return {"sendable": False, "why": "LINE_CHANNEL_ACCESS_TOKEN unset"}
     messages = [{"type": "text", "text": text}]
+    if reply_to:
+        # a quote token names the message being answered, and only messages that can be quoted carry one
+        messages[0]["quoteToken"] = str(reply_to)
     if reply_token:
         return {"sendable": True, "url": REPLY, "auth": f"Bearer {token}", "method": "POST",
                 "body": {"replyToken": reply_token, "messages": messages},
@@ -141,3 +149,42 @@ def reply_plan(user_id, text, reply_token="", env=None):
     return {"sendable": True, "url": PUSH, "auth": f"Bearer {token}", "method": "POST",
             "body": {"to": user_id, "messages": messages},
             "means": "a push: the token was gone, so this is the path that still works an hour later"}
+
+def media_plan(user_id, urls, caption="", reply_token="", env=None, reply_to=None):
+    """an image or a file is a message object with a url line fetches, and one call carries up to five.
+
+    line's ceiling is on the request rather than the lane: a reply or a push holds at most five message
+    objects, so six attachments is two calls and the caller has to decide where the seam goes. images need
+    a preview url as well as the original, which is why the plan names both from the one url it was given.
+    """
+    env = env if env is not None else os.environ
+    token = env.get("LINE_CHANNEL_ACCESS_TOKEN")
+    if not token:
+        return {"sendable": False, "why": "LINE_CHANNEL_ACCESS_TOKEN unset"}
+    held = [str(u).strip() for u in (urls or []) if str(u or "").strip()]
+    if not held:
+        return {"sendable": False, "why": "no attachment to send: a media plan with no url is a text message"}
+    if len(held) > 5:
+        return {"sendable": False, "why": f"a line request holds 5 message objects and this is {len(held)}",
+                "limit": 5}
+    messages = []
+    for index, url in enumerate(held):
+        if url.lower().split("?")[0].endswith(IMAGE_SUFFIXES):
+            messages.append({"type": "image", "originalContentUrl": url, "previewImageUrl": url})
+        else:
+            messages.append({"type": "file", "originalContentUrl": url, "fileName": url.rsplit("/", 1)[-1]})
+        if caption and index == 0:
+            # a caption is a text message beside the media rather than part of it, so it costs one of the five
+            messages.append({"type": "text", "text": caption})
+    if reply_to:
+        messages[0]["quoteToken"] = str(reply_to)
+    if len(messages) > 5:
+        return {"sendable": False, "why": "the caption pushed this past the 5 message objects a request holds",
+                "limit": 5}
+    if reply_token:
+        return {"sendable": True, "url": REPLY, "auth": f"Bearer {token}", "method": "POST",
+                "body": {"replyToken": reply_token, "messages": messages},
+                "means": "attachments answered inside the event's own window, which expires"}
+    return {"sendable": True, "url": PUSH, "auth": f"Bearer {token}", "method": "POST",
+            "body": {"to": user_id, "messages": messages},
+            "means": "attachments pushed: line fetches each url itself, so they have to stay public"}

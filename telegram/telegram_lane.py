@@ -98,7 +98,9 @@ def normalize(update):
         "body": text,
         "at": msg.get("date"),
         "thread": str(chat.get("id", "")),
-        "reply_to": "",
+        # the message being answered: a reply in telegram carries the whole message it answers, and an
+        # ordinary message carries nothing, so this is empty rather than its own id
+        "reply_to": str((msg.get("reply_to_message") or {}).get("message_id") or ""),
         "raw": update,
     }}
 
@@ -137,6 +139,7 @@ def _press(update, press):
                 "body": press.get("data") or press.get("game_short_name") or "",
                 "at": msg.get("date"),
                 "thread": str(chat.get("id", "")),
+                # a press answers the message its button sat on, which is the thing the person is looking at
                 "reply_to": str(msg.get("message_id", "")),
                 "raw": update,
             },
@@ -176,8 +179,61 @@ def handle(raw_body, headers, env=None):
     return said
 
 
-def reply_plan(chat_id, text, env=None):
+def reply_plan(chat_id, text, env=None, reply_to=None):
+    """sendmessage, and `reply_parameters` when this answers a particular message.
+
+    telegram named the field `reply_to_message_id` and later added `reply_parameters` beside it; the newer one
+    is what a quote rides on now, so a plan carries the newer name and lets telegram fill in the rest.
+    """
     env = env if env is not None else os.environ
     if not env.get("TELEGRAM_BOT_TOKEN"):
         return {"sendable": False, "why": "TELEGRAM_BOT_TOKEN unset"}
-    return {"sendable": True, "chat_id": chat_id, "text": text, "method": "sendMessage"}
+    said = {"sendable": True, "chat_id": chat_id, "text": text, "method": "sendMessage"}
+    target = str(reply_to or "").strip()
+    if target:
+        if not target.isdigit():
+            return {"sendable": False, "why": f"telegram replies to a message id, and {reply_to!r} is not one"}
+        said["reply_parameters"] = {"message_id": int(target), "allow_sending_without_reply": True}
+    return said
+
+
+IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".gif", ".webp")
+
+
+def media_plan(chat_id, urls, caption="", env=None, reply_to=None):
+    """one picture is sendphoto, several are sendmediagroup, which is telegram's own album call.
+
+    an album is 2 to 10 items and they must be one kind, which is telegram's rule rather than a preference:
+    documents and audio can only be grouped with their own kind. the album call has no reply parameter, so a
+    quoted album is refused instead of being sent as an album that visibly answers nothing.
+    """
+    env = env if env is not None else os.environ
+    if not env.get("TELEGRAM_BOT_TOKEN"):
+        return {"sendable": False, "why": "TELEGRAM_BOT_TOKEN unset"}
+    held = [str(u).strip() for u in (urls or []) if str(u or "").strip()]
+    if not held:
+        return {"sendable": False, "why": "no attachment to send: a media plan with no url is a text message"}
+    kinds = ["photo" if u.lower().split("?")[0].endswith(IMAGE_SUFFIXES) else "document" for u in held]
+    target = str(reply_to or "").strip()
+    if target and not target.isdigit():
+        return {"sendable": False, "why": f"telegram replies to a message id, and {reply_to!r} is not one"}
+    if len(held) == 1:
+        said = {"sendable": True, "chat_id": chat_id,
+                "method": "sendPhoto" if kinds[0] == "photo" else "sendDocument",
+                "caption": caption or "", kinds[0]: held[0]}
+        if target:
+            said["reply_parameters"] = {"message_id": int(target), "allow_sending_without_reply": True}
+        return said
+    if len(set(kinds)) > 1:
+        return {"sendable": False,
+                "why": "an album groups one kind: telegram groups photos with photos and documents with documents",
+                "kinds": kinds}
+    if len(held) > 10:
+        return {"sendable": False, "why": f"an album is 2 to 10 items and this is {len(held)}", "limit": 10}
+    if target:
+        return {"sendable": False,
+                "why": "sendmediagroup has no reply parameter, so an album cannot also answer a particular message"}
+    media = [{"type": kinds[0], "media": url} for url in held]
+    if caption:
+        media[0]["caption"] = caption
+    return {"sendable": True, "chat_id": chat_id, "method": "sendMediaGroup", "media": media}

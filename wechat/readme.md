@@ -48,3 +48,7 @@ four to stand up and it is the only one that requires paperwork.
 no real callback has arrived. the suite drives a signature it computed, a tampered signature, an encrypted body it
 encrypted itself, and a message that is not text. the rung is `built`, and the encryption is the part a person
 can check without a carrier.
+
+## what the group robot will not take
+
+read from tencent's own robot page: an image message is base64 with the md5 of the bytes before encoding, 2M before encoding, jpg or png, one per message. there is no video, no file, no second attachment and no reply or quote parameter, so a picture asked for here is refused with that reason rather than sent as something that looks like it honoured the request.

@@ -38,3 +38,7 @@ meta batches. one post can carry several page events and this catcher stores one
 first is stored and the rest are counted and named in the reply as `also`. draining a batch properly needs
 a queue between the webhook and the store, which is the next honest step rather than something this lane
 should pretend to do.
+
+## media and quotes
+
+the send api takes one attachment per message, so three pictures are three sends and the plan refuses rather than sending the first and reporting a success that covered a third of what was asked. a quote is `reply_to.mid`, the id the inbound message carried. the shapes here come from meta's sample code; `reply_to` is the one field those samples do not use, so a real send is what confirms it.

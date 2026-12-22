@@ -25,21 +25,27 @@ from comms import limits, media, registry
 # args maps the lane's own parameter names onto the four things a mouth knows: who, what, and the two
 # carriers that need a token or a subject. a value that is not one of those is passed as a literal.
 MOUTHS = {
-    "googlechat": {"plan": "reply_plan", "args": {"space": "to", "text": "text"},
+    "googlechat": {"plan": "reply_plan", "args": {"space": "to", "text": "text", "thread": "thread"},
+                   "media": "media_plan",
                    "target": "a chat space named spaces/..., or a dm's space id"},
-    "messenger": {"plan": "reply_plan", "args": {"psid": "to", "text": "text"},
+    "messenger": {"plan": "reply_plan", "args": {"psid": "to", "text": "text", "reply_to": "reply_to"},
+                  "media": "media_plan",
                   "target": "the page-scoped psid the event carried, which is not a phone number"},
-    "line": {"plan": "reply_plan", "args": {"user_id": "to", "text": "text", "reply_token": "token"},
+    "line": {"plan": "reply_plan", "args": {"user_id": "to", "text": "text", "reply_token": "token",
+                                          "reply_to": "reply_to"},
+             "media": "media_plan",
              "target": "a line user id, which is the thread on the way in"},
     "viber": {"plan": "reply_plan", "args": {"user_id": "to", "text": "text"},
               "target": "a subscriber id, and only a subscriber can be messaged"},
-    "telegram": {"plan": "reply_plan", "args": {"chat_id": "to", "text": "text"},
+    "telegram": {"plan": "reply_plan", "args": {"chat_id": "to", "text": "text", "reply_to": "reply_to"},
+                 "media": "media_plan",
                  "target": "a chat id, which is the thread on the way in"},
     "slack": {"plan": "reply_plan", "args": {"channel": "to", "text": "text"},
               "target": "a channel id, or a user id to open a direct message"},
     "discord": {"plan": "reply_plan", "args": {"channel_id": "to", "body": "text", "addressed": "addressed"},
                 "target": "a channel id, and only one that addressed the agent"},
     "wechat": {"plan": "reply_plan", "args": {"text": "text"},
+               "media": "media_plan", "image": False,
                "target": "no person: a wecom robot answers the room its webhook belongs to"},
     "kakaotalk": {"plan": "reply_plan", "args": {"text": "text", "callback_token": "token",
                                                  "image_url": "image", "alt_text": "alt"},
@@ -97,6 +103,10 @@ def mouths():
             row = MOUTHS[name]
             if "image" in row:
                 carries = bool(row["image"])
+            elif row.get("media"):
+                # a lane with its own media plan carries an attachment; wechat overrides this to False because
+                # its plan exists to say what the robot will not accept
+                carries = True
             else:
                 carries = bool(row["plan"]) and "image_url" in _takes(name, row["plan"])
             rows[name] = {"mouth": True, "target": row["target"], "image": carries}
@@ -111,6 +121,40 @@ def _fill(text, env):
     for key, value in (env or {}).items():
         text = text.replace("{" + key + "}", str(value))
     return text
+
+
+MEDIA_ALIASES = {"to": ("to", "chat_id", "user_id", "psid", "space"),
+                 "images": ("images", "urls", "files"),
+                 "text": ("text", "caption"),
+                 "token": ("token", "reply_token"),
+                 "reply_to": ("reply_to",),
+                 "thread": ("thread",)}
+
+
+def _from_context(name, context):
+    """what a lane's own argument name means, read from the four things a mouth knows."""
+    for source, names in MEDIA_ALIASES.items():
+        if name in names and source in context:
+            return True, context[source]
+    return (True, context[name]) if name in context else (False, None)
+
+
+def _filtered(fn, context):
+    """call a lane's own function with the names it declares, so five media plans share one caller.
+
+    each lane names the same four things differently (chat_id, user_id, psid, space), and the aliases above
+    are the only place that difference lives. a parameter the table does not know is passed as itself, which
+    is how env and caption arrive without an entry.
+    """
+    params = inspect.signature(fn).parameters
+    kwargs = {}
+    for name, param in params.items():
+        found, value = _from_context(name, context)
+        if found:
+            kwargs[name] = value
+        elif param.default is inspect.Parameter.empty and name != "env":
+            return {"sendable": False, "why": f"the plan wants {name} and this caller has no value for it"}
+    return fn(**kwargs)
 
 
 def _ask(lane, row, context, env):
@@ -195,7 +239,8 @@ def react(lane, to, message_id, emoji, env=None):
             "means": "an empty emoji takes the reaction off again, which is the same call"}
 
 
-def plan(lane, to=None, text="", env=None, token=None, subject="", addressed=False, image=None, alt=None):
+def plan(lane, to=None, text="", env=None, token=None, subject="", addressed=False, image=None, alt=None,
+         images=None, reply_to=None, thread=None):
     """the request this lane would make, or the reason it will not. never sends.
 
     an image is a bubble rather than a second message, so a lane that can carry one says so in its own plan
@@ -204,7 +249,10 @@ def plan(lane, to=None, text="", env=None, token=None, subject="", addressed=Fal
     """
     env = env if env is not None else os.environ
     lane = str(lane or "").strip().lower()
-    if not str(text or "").strip() and not image:
+    held = [str(u).strip() for u in (images or []) if str(u or "").strip()]
+    if not held and image:
+        held = [str(image).strip()]
+    if not str(text or "").strip() and not held:
         return {"sendable": False, "lane": lane, "why": "an empty reply is not a reply"}
     if lane in MOUTH_WHY:
         return {"sendable": False, "lane": lane, "why": MOUTH_WHY[lane]}
@@ -212,14 +260,24 @@ def plan(lane, to=None, text="", env=None, token=None, subject="", addressed=Fal
     if not row:
         return {"sendable": False, "lane": lane, "why": f"no lane called {lane}",
                 "lanes": sorted(set(MOUTHS) | set(MOUTH_WHY))}
-    carries = row["image"] if "image" in row else (bool(row["plan"]) and "image_url" in _takes(lane, row["plan"]))
-    if image and not carries:
+    carries = row["image"] if "image" in row else (
+        bool(row.get("media")) or (bool(row["plan"]) and "image_url" in _takes(lane, row["plan"])))
+    if held and row.get("media"):
+        module = registry._load(lane)
+        fn = getattr(module, row["media"], None)
+        if fn is None:
+            return {"sendable": False, "lane": lane,
+                    "why": f"{lane} names {row['media']} and its module has no such function"}
+        raw = _filtered(fn, {"to": to, "text": text, "token": token, "images": held, "reply_to": reply_to,
+                            "thread": thread, "env": env})
+        return _normalise(lane, raw, {"to": to, "text": text}, env)
+    if held and not carries:
         return {"sendable": False, "lane": lane,
                 "why": f"{lane} has no image in its {row['plan'] or 'mouth'}, so the text alone would go and the "
                        "picture would not, which reads as sent",
                 "means": "the lane that carries an image today is kakaotalk, through a simpleImage bubble"}
     context = {"to": to, "text": text, "token": token, "subject": subject, "addressed": addressed,
-               "image": image, "alt": alt}
+               "image": image, "alt": alt, "reply_to": reply_to, "thread": thread}
     raw = _whatsapp(context, env) if row["plan"] is None else _ask(lane, row, context, env)
     return _normalise(lane, raw, context, env)
 

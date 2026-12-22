@@ -39,3 +39,7 @@ two lanes on this branch that a person can stand up this afternoon.
 no real webhook has arrived. the suite drives a good post, a tampered body, a group event and a stranger, and
 the hmac is checked against the worked example line publishes, but that is a test double and not a delivery. the
 rung is `built`, and the sentence above it stays empty until a real message is stored.
+
+## media and quotes
+
+line quotes with a token rather than an id: the message content carries `quoteToken`, and putting that token on an outbound message is what quotes it, so `reply_to` is the quote and `reply_token` is the reply window, kept apart because they expire differently. one request holds at most five message objects, so five attachments is the ceiling and six is two calls. an image is an `image` object with a preview url and a file is a `file` object, and line fetches both itself, so the urls have to stay public.

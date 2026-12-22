@@ -144,12 +144,19 @@ def handle(raw_body, headers, env=None, checker=None):
         sender=sender, recipient=space_name,
         subject=label, body=message.get("argumentText") or message.get("text") or "",
         media=_media(message), at=event.get("eventTime"),
-        thread=space_name, reply_to=(message.get("thread") or {}).get("name"))
+        thread=space_name, reply_to=_quoted(message) or (message.get("thread") or {}).get("name"))
     return {"status": 200, "envelope": entry,
             "answer": {"text": "", "actionResponse": {"type": "NEW_MESSAGE"}}}
 
 
-def reply_plan(space, text, env=None):
+def _quoted(message):
+    """the message this one answers, when chat says which. an empty string is "no quote", not a thread."""
+    held = (message or {}).get("quotedMessageMetadata") or {}
+    meta = held.get("messageMetadata") or {}
+    return str(meta.get("name") or "")
+
+
+def reply_plan(space, text, env=None, thread=None, reply_to=None):
     """the outbound leg: an asynchronous message as the app, which needs its own access token."""
     env = env if env is not None else os.environ
     token = env.get("GOOGLE_CHAT_ACCESS_TOKEN", "")
@@ -160,5 +167,51 @@ def reply_plan(space, text, env=None):
     return {"sendable": True, "url": f"https://chat.googleapis.com/v1/spaces/{space}/messages",
             "method": "POST", "headers": {"Content-Type": "application/json",
                                           "Authorization": f"Bearer {token}"},
-            "body": {"text": text},
+            "body": {"text": text, **_reply_body(thread, reply_to)},
             "means": "the app speaks in the space it was added to, as itself"}
+
+REPLY_OPTION = "REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD"
+
+
+def _reply_body(thread=None, reply_to=None):
+    """a thread and a quote, in the shape spaces.messages.create takes them.
+
+    chat replies into a thread rather than at a message: `thread.name` says which, and messageReplyOption says
+    what to do when that thread is gone, which is start a new one rather than fail the send.
+    """
+    body = {}
+    name = str(thread or reply_to or "").strip()
+    if name:
+        body["thread"] = {"name": name}
+        body["messageReplyOption"] = REPLY_OPTION
+    return body
+
+
+def media_plan(space, urls, caption="", env=None, thread=None):
+    """an attachment is uploaded first and then named by the token that upload returned.
+
+    that is two requests with bytes in the first one, and this mouth carries one request with a url, so the
+    honest answer is a refusal that names the step rather than a message claiming a file nobody uploaded.
+    a drive file is the one attachment that needs no upload, and that is the shape this accepts.
+    """
+    env = env if env is not None else os.environ
+    token = env.get("GOOGLE_CHAT_ACCESS_TOKEN", "")
+    if not token:
+        return {"sendable": False, "why": "GOOGLE_CHAT_ACCESS_TOKEN unset: the response half needs the app's own token"}
+    held = [str(u).strip() for u in (urls or []) if str(u or "").strip()]
+    if not held:
+        return {"sendable": False, "why": "no attachment to send: a media plan with no url is a text message"}
+    if not str(space or "").strip().startswith("spaces/"):
+        return {"sendable": False, "why": f"a chat space is named spaces/... and {space!r} is not one"}
+    drive = [u for u in held if str(u).startswith("drive:")]
+    if len(drive) != len(held):
+        return {"sendable": False,
+                "why": "the chat api uploads bytes to spaces/{space}/attachments before it names one, and this "
+                       "mouth carries a single request, so a url here would be a message about a file it never sent",
+                "needs": "a drive file id, written drive:<id>, or two requests"}
+    attachments = [{"driveDataRef": {"driveFileId": u.split(":", 1)[1]}} for u in drive]
+    return {"sendable": True, "url": f"https://chat.googleapis.com/v1/spaces/{space}/messages",
+            "method": "POST",
+            "headers": {"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+            "body": {"text": caption or "", "attachment": attachments, **_reply_body(thread)},
+            "means": "a drive file rides along by reference, which is the one attachment chat accepts without an upload"}
