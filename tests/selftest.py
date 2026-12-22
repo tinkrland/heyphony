@@ -4725,5 +4725,55 @@ class TestTheFiveSurfacesCarryAttachmentsAndQuotes(unittest.TestCase):
         self.assertEqual(said["body"]["envelope"]["reply_to"], "m-0")
 
 
+class TestWhatIsDockedIsNamedRatherThanForgotten(unittest.TestCase):
+    """discord and slack are built doors with unfinished message surfaces, and the page has to say which."""
+
+    def setUp(self):
+        from comms import registry
+        self.registry = registry
+        self.page = " ".join((ROOT / "readme.md").read_text().split()).lower()
+
+    def test_the_docked_list_is_discord_and_slack_and_nothing_else(self):
+        self.assertEqual(sorted(self.registry.docked()), ["discord", "slack"],
+                         "a surface docked without saying so is a surface somebody will assume works")
+
+    def test_a_docked_lane_is_still_a_lane_in_the_tree(self):
+        for name in self.registry.docked():
+            self.assertIn(name, self.registry.folders())
+
+    def test_a_docked_lane_still_has_its_door_built(self):
+        lanes = self.registry.lanes()
+        for name in self.registry.docked():
+            self.assertEqual(lanes[name]["state"], "built", f"{name} is docked for its surface, not its door")
+
+    def test_every_docked_item_is_named_on_the_page(self):
+        for name, row in self.registry.docked().items():
+            self.assertTrue(row["taken"], f"{name} says nothing about what was taken")
+            self.assertTrue(row["why"], f"{name} is docked without a reason")
+            for item in row["docked"]:
+                self.assertIn(item.split(",")[0].lower(), self.page, f"{name}: the page never says {item!r}")
+
+    def test_the_list_does_not_shrink_because_an_item_was_quietly_dropped(self):
+        """a docked item that leaves the list without being done is work that disappears, so the list is pinned."""
+        docked = self.registry.docked()
+        self.assertEqual(docked["discord"]["docked"],
+                         ["a group direct message", "a thread inside a channel", "the socket itself",
+                          "joining a server"])
+        self.assertEqual(docked["slack"]["docked"],
+                         ["a channel message", "a direct message kept apart from a channel",
+                          "a group direct message", "which events the app subscribes to"])
+
+    def test_the_two_gaps_the_owner_named_are_written_down(self):
+        docked = self.registry.docked()
+        self.assertTrue(any("group direct message" in item for item in docked["discord"]["docked"]),
+                        "a group dm is a room of three, and the page has to say it is read as a direct message")
+        self.assertTrue(any("a channel message" == item for item in docked["slack"]["docked"]),
+                        "slack answers a channel today, which is the gap worth naming before it is used")
+
+    def test_the_section_says_why_they_wait(self):
+        self.assertIn("what is docked for later", self.page)
+        self.assertIn("chat rather than a phone or a call", self.page)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

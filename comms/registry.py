@@ -29,6 +29,34 @@ def lanes():
     return {name: _load(name).LANE for name in folders()}
 
 
+DOCKED = {
+    "discord": {
+        "taken": "the dispatch shaped into an envelope, a mention required in a guild, attachments and stickers "
+                 "read, and a reply plan that refuses a channel which did not address the agent",
+        "docked": ["a group direct message",
+                   "a thread inside a channel",
+                   "the socket itself",
+                   "joining a server"],
+        "why": "discord is a chat surface rather than a phone or a call, and the owner docked it for later "
+               "alongside slack so the five surfaces above finish first",
+    },
+    "slack": {
+        "taken": "url verification answered before parsing, a signed event turned into one envelope, thread_ts "
+                 "kept as the message being answered, and media read off the event",
+        "docked": ["a channel message",
+                   "a direct message kept apart from a channel",
+                   "a group direct message",
+                   "which events the app subscribes to"],
+        "why": "slack is the same kind of surface as discord: messaging rather than telephony, so it waits",
+    },
+}
+
+
+def docked():
+    """lane name -> what is taken and what is not, for the two surfaces that wait for later."""
+    return {name: dict(row) for name, row in DOCKED.items()}
+
+
 def routeless():
     """lane name -> why it has no http route, for the lanes whose carrier never posts to a url."""
     return {name: spec["route_why"] for name, spec in lanes().items() if spec.get("route_why")}

@@ -451,6 +451,32 @@ groups are never whitelisted and a channel message is never treated as a questio
 
 a folder, a readme, and a `LANE` dict in `<name>_lane.py` carrying the facts the table shows: the carrier, the intake shape, the relay, the gate, and the state. the registry discovers folders rather than reading a list, so a lane that is missing from the page is a test failure rather than a silent omission.
 
+## what is docked for later, and what that leaves
+
+two lanes are built and still docked, which is not a contradiction: a lane here is the door, the envelope and
+the reply, and both of those have all three. what waits is the message surface itself, because discord and
+slack are chat rather than a phone or a call, and the owner put them after the five surfaces that carry a
+number's conversations. `comms/registry.docked()` holds the list so this page cannot drift from the code.
+
+### discord is four shapes and this tree has two of them
+
+a server channel is a room, and a message there is somebody asking only when it names the bot, which the lane
+does and the suite drives. a direct message has no room around it, so it needs no mention, and that is the
+second shape. the other two are docked: a group direct message is a room of three or more that arrives
+with no guild id, so today it is read as a direct message and answered without being asked; and a thread
+inside a channel is the room within the room, which the lane flattens into its parent. the socket itself is docked
+too, in the sense that the watch is a plan and no gateway has been dialled, and so is joining a server, since
+a bot is invited rather than added.
+
+### slack answers a channel today, which is the thing to fix before it is used
+
+url verification is answered before anything is parsed, which is the part slack will not save a url without.
+what is docked is the room rule: a channel message arrives as the same `message` event a direct message does,
+so today the lane would answer a channel as if it had been asked, and there is no
+a direct message kept apart from a channel. a group direct message is a room like any other, and
+which events the app subscribes to is a dashboard setting this tree cannot read. none of that is a phone call, which is why it waits rather than
+being half-built now.
+
 ## what this branch is not
 
 **not a second telephony stack.** everything about the number stays on `main`, including the sip config, the registration and the send rail. if a carrier here needs the number, it borrows it, and texts are caught by the number rather than by this catcher.
