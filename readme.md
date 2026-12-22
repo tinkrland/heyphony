@@ -2,7 +2,7 @@
 
 *turn one number into the rest of the stack: every carrier people already use, in one place an agent can read*
 
-this branch is the omnichannel half of heyphony, and it exists because a number is not a conversation. the number is one rail: somebody calls it, somebody texts it, and heyphony on `main` makes that handleable by a process. everything else people actually reach each other on is not the number, and that is what lives here: thirteen lanes, one envelope, and a catcher that verifies before it parses anything, with whatever scheme the carrier actually gives you.
+this branch is the omnichannel half of heyphony, and it exists because a number is not a conversation. the number is one rail: somebody calls it, somebody texts it, and heyphony on `main` makes that handleable by a process. everything else people actually reach each other on is not the number, and that is what lives here: fifteen lanes, one envelope, and a catcher that verifies before it parses anything, with whatever scheme the carrier actually gives you.
 
 if you are looking for the number, the inbox, the call log or the install, you are on the wrong branch. `main` holds all of that, and this branch depends on it rather than the other way around.
 
@@ -26,6 +26,8 @@ one folder per carrier, because a carrier is the unit of anything that can be do
 | `line` | line messaging api | `x-line-signature` hmac over the raw body, then one envelope per message event | `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN` | built |
 | `viber` | viber rest bot api | a path secret and a sender whitelist, because viber signs nothing | `VIBER_AUTH_TOKEN`, `VIBER_WEBHOOK_SECRET` | built |
 | `wechat` | wecom (wechat work) | sha1 over the encrypted body, then aes-256-cbc | `WECOM_TOKEN`, `WECOM_ENCODING_AES_KEY`, `WECOM_ROBOT_KEY` | built |
+| `googlechat` | google chat app | a google-signed jwt, then the reply is the response | `GOOGLE_CHAT_AUDIENCE`, `GOOGLE_CHAT_ACCESS_TOKEN` | built |
+| `messenger` | facebook messenger platform | `x-hub-signature-256` (or sha1) over the raw body, one envelope per page event | `MESSENGER_APP_SECRET`, `MESSENGER_VERIFY_TOKEN`, `MESSENGER_PAGE_TOKEN` | built |
 | `kakaotalk` | kakaotalk bot api | a registered custom header, a 204 inside a second, then a callback reply | `KAKAO_BOT_TOKEN`, `KAKAO_WEBHOOK_SECRET` | built |
 
 two of those are not webhooks and the difference is worth keeping straight. the meetings lane joins a room instead of waiting for a post: zoom, google meet and teams, with livekit carrying the audio and screen sharing as the second rail, because a meeting is the one place the agent has to be present rather than reachable. the rcs fallback rides beside imessage as the floor under it, and streaming is the only lane that publishes, which is why a human presses go-live rather than a schedule.
@@ -128,7 +130,7 @@ holding the door. the limit is `HEYPHONY_MAX_BODY`, one mebibyte unless you say 
 `HEYPHONY_BODY_TIMEOUT`, fifteen seconds. a body that is refused is closed rather than drained on purpose: reading
 the rest of something we just said no to is the denial of service we are refusing.
 
-turnkey is where this is going, and the honest place to measure from is what already runs: every lane on this branch is **built**, and the word is doing exact work: the gate and the payload shape are in this tree, and so is the catcher route wherever the carrier posts to a url, which is nine of the thirteen. the other four dial out instead of listening, and each names that in its `LANE` dict rather than leaving a reader to guess. what is missing is not code, it is a message from the real carrier, which is the only thing that makes a lane `verified`. `bin/comms status` reports the rung per lane, and an unset secret reads `closed` rather than either of them.
+turnkey is where this is going, and the honest place to measure from is what already runs: every lane on this branch is **built**, and the word is doing exact work: the gate and the payload shape are in this tree, and so is the catcher route wherever the carrier posts to a url, which is eleven of the fifteen. the other four dial out instead of listening, and each names that in its `LANE` dict rather than leaving a reader to guess. what is missing is not code, it is a message from the real carrier, which is the only thing that makes a lane `verified`. `bin/comms status` reports the rung per lane, and an unset secret reads `closed` rather than either of them.
 
 five states, defined once in `envelope.py` as `STATES` with the one-line `MEANS` beside it, so a lane cannot claim a rung that does not exist:
 
@@ -139,7 +141,10 @@ five states, defined once in `envelope.py` as `STATES` with the one-line `MEANS`
 - **closed** the secret is unset. unset is closed, never open
 - **refused** a real blocker stands, and wiring will not remove it
 
-### one mouth, thirteen carriers
+### one mouth, fifteen carriers
+
+the four lanes without a mouth name why in `MOUTH_WHY` rather than leaving a reader to guess, and each
+of the others builds its own request rather than being handed one.
 
 intake was one shape already. the other direction was not: seven lanes handed back a plan, three of those
 plans were a named method rather than a url, email wanted smtp, and nothing turned any of it into a request.
@@ -200,7 +205,7 @@ the envelope is also where the refusals live. a payload that cannot be normalise
 
 ### a photo with no caption is still a message
 
-the envelope held text and nothing else, and thirteen carriers made that a lie in three different ways: a
+the envelope held text and nothing else, and fifteen carriers made that a lie in three different ways: a
 screenshot of a broken invoice arrived as an empty body on telegram, as the literal string `[image]` on line
 and viber, and on slack it was refused outright as "a message with no text: an upload", which is the worst of
 the three because nothing was stored at all.
@@ -219,8 +224,8 @@ separate act.
 album share a timestamp and have no caption, so without them the second is dropped as a retry of the first.
 
 a lane that has not read its carrier's media shape says so in its `LANE` dict, and the suite fails a lane with
-no `media` key at all. nine lanes are wired today (telegram, slack, line, viber, wechat, email, whatsapp,
-discord and signal, whose attachments are files signal-cli already wrote to disk); kakaotalk carries no
+no `media` key at all. eleven lanes are wired today (telegram, slack, line, viber, wechat, email, whatsapp,
+discord, signal, googlechat and messenger, whose attachments are files or urls their own carrier hosts); kakaotalk carries no
 attachment inbound at all, because its dispatch has none and an image bubble only outbound; imessage, meetings
 and streaming name what they have not read rather than storing an empty body and calling it a message. the
 count in that sentence is checked against the `LANE` dicts, so it cannot drift again without the suite saying
@@ -450,4 +455,4 @@ a folder, a readme, and a `LANE` dict in `<name>_lane.py` carrying the facts the
 
 **not a bridge that invents rails.** where a carrier has no api worth using, the page says so and the lane closes. there is one deliberate exception in the shape: a linked device needs no number at all, and that is written down rather than discovered later.
 
-**not verified.** thirteen lanes, all built, and no message has arrived on any of them. `built` means the gate, the intake and the reply are here and the suite drives a signed request through them; `verified` means one real message crossed the lane in both directions, which needs a carrier account and a secret only the owner can issue. so the next honest step is one lane end to end rather than thirteen half-wired ones. [docs/setup.md](docs/setup.md) carries the steps that used to be implied, and it stops before spending money because no payment rail is wired here on purpose.
+**not verified.** fifteen lanes, all built, and no message has arrived on any of them. `built` means the gate, the intake and the reply are here and the suite drives a signed request through them; `verified` means one real message crossed the lane in both directions, which needs a carrier account and a secret only the owner can issue. so the next honest step is one lane end to end rather than fifteen half-wired ones. [docs/setup.md](docs/setup.md) carries the steps that used to be implied, and it stops before spending money because no payment rail is wired here on purpose.

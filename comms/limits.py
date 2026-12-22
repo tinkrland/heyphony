@@ -40,6 +40,12 @@ SANITY = 10 * 365 * 86400
 QUOTAS = {
     "kakaotalk": {"short": (200, 1), "daily": 1000, "verified": True,
                   "source": "developers.kakao.com/docs/ko/bot/rest-api: 200 sends a second, 1000 a day"},
+    "googlechat": {"short": None, "daily": None, "verified": False,
+                   "source": "google's webhook page names per-space message rate limits and does not publish the "
+                             "number there; the chat api quota is per cloud project, and this tree has not read it"},
+    "messenger": {"short": None, "daily": None, "verified": False,
+                  "source": "meta's send api enforces per-page and per-psid limits this tree has not read, and the "
+                            "24 hour messaging window is a rule rather than a rate"},
     "telegram": {"short": (30, 1), "daily": None, "verified": True,
                  "source": "core.telegram.org/bots/faq: no more than 30 messages a second overall"},
     "discord": {"short": (5, 5), "daily": None, "verified": True,

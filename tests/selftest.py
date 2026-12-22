@@ -1382,10 +1382,11 @@ class TestTheDoctorNamesTheReason(unittest.TestCase):
     def _kinds(self, said):
         return {(f["lane"], f["kind"]) for f in said["findings"]}
 
-    def test_an_empty_machine_is_thirteen_closed_lanes_and_no_findings(self):
+    def test_an_empty_machine_is_every_lane_closed_and_no_findings(self):
+        from comms import registry
         said = self.doctor.diagnose(env={})
-        self.assertEqual(said["summary"]["lanes"], 13)
-        self.assertEqual(said["summary"]["rungs"], {"closed": 13})
+        self.assertEqual(said["summary"]["lanes"], len(registry.lanes()))
+        self.assertEqual(said["summary"]["rungs"], {"closed": len(registry.lanes())})
         self.assertEqual(said["findings"], [], "nothing is set, so nothing is half set")
         self.assertEqual(self.doctor.exit_code(said), 0)
 
@@ -4344,6 +4345,218 @@ class TestARoomIsReadFromTheSessionThatHoldsIt(unittest.TestCase):
     def test_a_room_on_a_lane_that_does_not_exist_is_refused_by_name(self):
         said = self.cards.adopt_room([], "whatsap", "1@g.us", [])[1]
         self.assertEqual(said["why"], "no-such-lane")
+
+
+class TestGoogleChatAnswersOnTheConnectionThatAsked(unittest.TestCase):
+    """a chat app's reply is the response body, so the lane returns the answer rather than posting it."""
+
+    def setUp(self):
+        from googlechat import googlechat_lane
+        self.lane = googlechat_lane
+        self.env = {"GOOGLE_CHAT_AUDIENCE": "https://app.example.com/chat"}
+
+    def checker(self, claims=None, raise_it=None):
+        def check(token, audience):
+            if raise_it:
+                raise raise_it
+            return claims if claims is not None else {"iss": self.lane.ISSUER, "aud": audience}
+        return check
+
+    def event(self, kind="MESSAGE", text="hello", space_type="DIRECT_MESSAGE", sender_type="HUMAN"):
+        return {"type": kind, "eventTime": "2026-12-22T10:00:00Z",
+                "space": {"name": "spaces/AAA", "displayName": "the room", "spaceType": space_type},
+                "message": {"name": "spaces/AAA/messages/1", "text": text,
+                            "sender": {"name": "users/123", "type": sender_type},
+                            "thread": {"name": "spaces/AAA/threads/1"}}}
+
+    def post(self, event, claims=None, headers=None, raise_it=None):
+        import json
+        said = self.lane.handle(json.dumps(event),
+                                headers if headers is not None else {"Authorization": "Bearer t"},
+                                {**self.env, "GOOGLE_CHAT_VERIFIER": "stub"})
+        return said
+
+    def test_a_closed_lane_refuses_before_it_reads_the_body(self):
+        said = self.lane.handle("{}", {"Authorization": "Bearer t"}, {})
+        self.assertEqual(said["status"], 401)
+        self.assertIn("GOOGLE_CHAT_AUDIENCE unset", said["body"]["error"])
+
+    def test_no_bearer_is_not_a_bearer(self):
+        ok, why = self.lane.verify({}, self.env)
+        self.assertFalse(ok)
+        self.assertIn("no bearer token", why)
+
+    def test_a_token_that_does_not_verify_is_refused(self):
+        ok, why = self.lane.verify({"Authorization": "Bearer t"}, self.env,
+                                   checker=self.checker(raise_it=ValueError("bad audience")))
+        self.assertFalse(ok)
+        self.assertIn("did not verify", why)
+
+    def test_a_token_from_another_issuer_is_refused(self):
+        ok, why = self.lane.verify({"Authorization": "Bearer t"}, self.env,
+                                   checker=self.checker({"iss": "chat@example.com"}))
+        self.assertFalse(ok)
+        self.assertIn("was not issued by", why)
+
+    def test_a_google_signed_token_for_this_audience_is_the_door(self):
+        ok, why = self.lane.verify({"Authorization": "Bearer t"}, self.env, checker=self.checker())
+        self.assertTrue(ok, why)
+
+    def test_the_answer_is_the_response_and_the_envelope_is_still_stored(self):
+        said = self.lane.handle('{"type": "MESSAGE", "space": {"name": "spaces/AAA", "spaceType": "DIRECT_MESSAGE"},'
+                                ' "message": {"name": "m1", "text": "hi", "sender": {"name": "users/1"}}}',
+                                {"Authorization": "Bearer t"}, self.env, checker=self.checker())
+        self.assertEqual(said["status"], 200)
+        self.assertIn("answer", said, "google reads the response as the reply")
+        self.assertEqual(said["envelope"]["body"], "hi")
+        self.assertEqual(said["envelope"]["channel"], "googlechat")
+
+    def test_a_room_is_dropped_unless_it_was_adopted(self):
+        said = self.lane.handle('{"type": "MESSAGE", "space": {"name": "spaces/AAA", "spaceType": "SPACE"},'
+                                ' "message": {"text": "hi", "sender": {"name": "users/1"}}}',
+                                {"Authorization": "Bearer t"}, self.env, checker=self.checker())
+        self.assertIn("dropped", said["body"])
+        self.assertNotIn("envelope", said)
+        adopted = {**self.env, "GOOGLE_CHAT_ALLOWED_SPACES": "spaces/AAA"}
+        said = self.lane.handle('{"type": "MESSAGE", "space": {"name": "spaces/AAA", "spaceType": "SPACE"},'
+                                ' "message": {"text": "hi", "sender": {"name": "users/1"}}}',
+                                {"Authorization": "Bearer t"}, adopted, checker=self.checker())
+        self.assertEqual(said["envelope"]["thread"], "spaces/AAA")
+
+    def test_a_bot_is_not_a_person_asking(self):
+        said = self.lane.handle('{"type": "MESSAGE", "space": {"name": "spaces/AAA", "spaceType": "DIRECT_MESSAGE"},'
+                                ' "message": {"text": "hi", "sender": {"name": "users/9", "type": "BOT"}}}',
+                                {"Authorization": "Bearer t"}, self.env, checker=self.checker())
+        self.assertIn("dropped", said["body"])
+
+    def test_the_whitelist_unset_allows_nobody_once_it_is_set(self):
+        env = {**self.env, "GOOGLE_CHAT_ALLOWED_USERS": "users/1"}
+        refused = self.lane.handle('{"type": "MESSAGE", "space": {"name": "spaces/A", "spaceType": "DIRECT_MESSAGE"},'
+                                   ' "message": {"text": "hi", "sender": {"name": "users/2"}}}',
+                                   {"Authorization": "Bearer t"}, env, checker=self.checker())
+        self.assertIn("dropped", refused["body"])
+        allowed = self.lane.handle('{"type": "MESSAGE", "space": {"name": "spaces/A", "spaceType": "DIRECT_MESSAGE"},'
+                                   ' "message": {"text": "hi", "sender": {"name": "users/1"}}}',
+                                   {"Authorization": "Bearer t"}, env, checker=self.checker())
+        self.assertEqual(allowed["envelope"]["sender"], "users/1")
+
+    def test_being_added_is_answered_with_a_greeting_rather_than_an_envelope(self):
+        said = self.lane.handle('{"type": "ADDED_TO_SPACE", "space": {"name": "spaces/A", "displayName": "the room"}}',
+                                {"Authorization": "Bearer t"}, self.env, checker=self.checker())
+        self.assertIn("hello in the room", said["body"]["text"])
+        self.assertNotIn("envelope", said)
+
+    def test_the_outbound_leg_needs_a_token_and_a_space(self):
+        self.assertFalse(self.lane.reply_plan("spaces/A", "hi", env={})["sendable"])
+        self.assertFalse(self.lane.reply_plan("AAA", "hi", env={"GOOGLE_CHAT_ACCESS_TOKEN": "t"})["sendable"])
+        plan = self.lane.reply_plan("spaces/A", "hi", env={"GOOGLE_CHAT_ACCESS_TOKEN": "t"})
+        self.assertTrue(plan["sendable"])
+        self.assertEqual(plan["url"], "https://chat.googleapis.com/v1/spaces/spaces/A/messages")
+
+
+class TestMessengerIsSignedByTheAppAndAnsweredByThePage(unittest.TestCase):
+    """the handshake, the page entry, the psid and the send body, all from meta's own sample code."""
+
+    def setUp(self):
+        from messenger import messenger_lane
+        self.lane = messenger_lane
+        self.secret = "app-secret"
+        self.env = {"MESSENGER_APP_SECRET": self.secret, "MESSENGER_VERIFY_TOKEN": "v",
+                    "MESSENGER_PAGE_TOKEN": "p"}
+
+    def signed(self, body, algo="sha256"):
+        import hashlib
+        import hmac
+        if algo == "sha256":
+            return {"x-hub-signature-256": "sha256=" + hmac.new(self.secret.encode(), body, hashlib.sha256).hexdigest()}
+        return {"x-hub-signature": "sha1=" + hmac.new(self.secret.encode(), body, hashlib.sha1).hexdigest()}
+
+    def page(self, text="hello", echo=False, attachments=None, two=False):
+        import json
+        events = [{"sender": {"id": "psid-1"}, "recipient": {"id": "page-1"}, "timestamp": 1,
+                   "message": {"mid": "m1", "text": text, "is_echo": echo, "attachments": attachments or []}}]
+        if two:
+            events.append({"sender": {"id": "psid-2"}, "recipient": {"id": "page-1"}, "timestamp": 2,
+                           "message": {"mid": "m2", "text": "second"}})
+        return json.dumps({"object": "page", "entry": [{"id": "page-1", "messaging": events}]}).encode()
+
+    def test_the_handshake_echoes_the_challenge(self):
+        said = self.lane.verify_url({"hub.mode": "subscribe", "hub.verify_token": "v", "hub.challenge": "42"}, self.env)
+        self.assertEqual(said["status"], 200)
+        self.assertEqual(said["plain"], "42")
+
+    def test_a_wrong_verify_token_is_403_and_a_missing_mode_is_400(self):
+        self.assertEqual(self.lane.verify_url({"hub.mode": "subscribe", "hub.verify_token": "x",
+                                               "hub.challenge": "42"}, self.env)["status"], 403)
+        self.assertEqual(self.lane.verify_url({"hub.verify_token": "v", "hub.challenge": "42"}, self.env)["status"], 400)
+        self.assertEqual(self.lane.verify_url({"hub.mode": "subscribe", "hub.verify_token": "v"}, self.env)["status"], 400)
+
+    def test_a_closed_lane_refuses_the_handshake_too(self):
+        self.assertEqual(self.lane.verify_url({"hub.mode": "subscribe", "hub.verify_token": "v",
+                                               "hub.challenge": "42"}, {})["status"], 403)
+
+    def test_sha256_is_preferred_and_sha1_still_works(self):
+        body = self.page()
+        self.assertEqual(self.lane.verify(body, self.signed(body), self.env), (True, "sha256"))
+        self.assertEqual(self.lane.verify(body, self.signed(body, "sha1"), self.env), (True, "sha1"))
+
+    def test_a_bad_or_missing_signature_is_refused(self):
+        body = self.page()
+        bad = {"x-hub-signature-256": "sha256=deadbeef"}
+        self.assertFalse(self.lane.verify(body, bad, self.env)[0])
+        self.assertFalse(self.lane.verify(body, {}, self.env)[0])
+
+    def test_a_signed_page_event_is_one_envelope_with_the_psid_as_the_thread(self):
+        body = self.page("hello")
+        said = self.lane.handle(body, self.signed(body), self.env)
+        self.assertEqual(said["status"], 200)
+        entry = said["body"]["envelope"]
+        self.assertEqual(entry["sender"], "psid-1")
+        self.assertEqual(entry["thread"], "psid-1")
+        self.assertEqual(entry["body"], "hello")
+        self.assertEqual(entry["channel"], "messenger")
+
+    def test_an_unsigned_post_never_reaches_the_store(self):
+        body = self.page()
+        said = self.lane.handle(body, {}, self.env)
+        self.assertEqual(said["status"], 401)
+        self.assertNotIn("envelope", said)
+
+    def test_an_echo_is_the_page_talking_to_itself(self):
+        body = self.page("mine", echo=True)
+        said = self.lane.handle(body, self.signed(body), self.env)
+        self.assertIn("dropped", said["body"])
+        self.assertNotIn("envelope", said)
+
+    def test_a_post_that_is_not_a_page_event_is_refused(self):
+        import json
+        body = json.dumps({"object": "user", "entry": []}).encode()
+        said = self.lane.handle(body, self.signed(body), self.env)
+        self.assertEqual(said["status"], 400)
+
+    def test_an_attachment_becomes_a_part_and_the_url_is_metas(self):
+        body = self.page("", attachments=[{"type": "image",
+                                           "payload": {"url": "https://cdn.example.com/a.jpg", "title": "a.jpg"}}])
+        said = self.lane.handle(body, self.signed(body), self.env)
+        part = said["body"]["envelope"]["media"][0]
+        self.assertEqual(part["kind"], "photo")
+        self.assertEqual(part["url"], "https://cdn.example.com/a.jpg")
+        self.assertIn("expires", part["auth"])
+
+    def test_a_batch_stores_the_first_and_names_the_rest(self):
+        body = self.page("first", two=True)
+        said = self.lane.handle(body, self.signed(body), self.env)
+        self.assertEqual(said["body"]["also"], 1)
+        self.assertIn("one envelope per post", said["body"]["note"])
+        self.assertEqual(said["body"]["envelope"]["body"], "first")
+
+    def test_the_page_answers_the_psid_it_was_given(self):
+        plan = self.lane.reply_plan("psid-1", "hi", env=self.env)
+        self.assertTrue(plan["sendable"])
+        self.assertEqual(plan["body"]["recipient"]["id"], "psid-1")
+        self.assertEqual(plan["body"]["messaging_type"], "RESPONSE")
+        self.assertFalse(self.lane.reply_plan("psid-1", "hi", env={})["sendable"])
+        self.assertFalse(self.lane.reply_plan("", "hi", env=self.env)["sendable"])
 
 
 if __name__ == "__main__":

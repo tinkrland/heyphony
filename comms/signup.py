@@ -40,6 +40,22 @@ LEGS = {
 # False because nobody has attempted one yet, and this file does not launder documentation
 # into experience.
 SERVICES = {
+    "googlechat": {
+        "wants": {"address": True, "inbox": False, "browser": True, "phone": False},
+        "human_acts": ["a google workspace account that may add chat apps, and admin consent to publish one"],
+        "cheaper_path": ("a webhook url is the one-way half and needs no account; the two-way half needs a cloud "
+                         "project, a service account and a workspace that lets users install the app"),
+        "verified": False,
+        "evidence": "googleworkspace/google-chat-samples python/basic-app: the event shape and the response-as-reply",
+    },
+    "messenger": {
+        "wants": {"address": True, "inbox": False, "browser": True, "phone": "usually"},
+        "human_acts": ["a facebook account, a page, and a developer app the page is subscribed to"],
+        "cheaper_path": ("none that is legitimate: the send api speaks as a page, so the page has to exist and be "
+                         "yours, and the 24 hour window is meta's, not ours"),
+        "verified": False,
+        "evidence": "fbsamples/messenger-platform-samples node/app.js: the handshake, the page entry and the send body",
+    },
     "slack": {
         "wants": {"address": True, "inbox": True, "browser": True, "phone": False},
         "human_acts": ["accepting the terms as a person or org"],

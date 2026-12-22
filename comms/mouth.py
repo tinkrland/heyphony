@@ -25,6 +25,10 @@ from comms import limits, media, registry
 # args maps the lane's own parameter names onto the four things a mouth knows: who, what, and the two
 # carriers that need a token or a subject. a value that is not one of those is passed as a literal.
 MOUTHS = {
+    "googlechat": {"plan": "reply_plan", "args": {"space": "to", "text": "text"},
+                   "target": "a chat space named spaces/..., or a dm's space id"},
+    "messenger": {"plan": "reply_plan", "args": {"psid": "to", "text": "text"},
+                  "target": "the page-scoped psid the event carried, which is not a phone number"},
     "line": {"plan": "reply_plan", "args": {"user_id": "to", "text": "text", "reply_token": "token"},
              "target": "a line user id, which is the thread on the way in"},
     "viber": {"plan": "reply_plan", "args": {"user_id": "to", "text": "text"},

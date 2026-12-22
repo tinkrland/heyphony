@@ -51,28 +51,33 @@ this list came to be missing five lanes:
 
 <!-- exports:begin -->
 ```
-export DISCORD_BOT_TOKEN=...          # discord    /discord
-export CARLYEMAIL_SIGNING_SECRET=...  # email      /email
-export HEYPHONY_MAIL_SECRET=...       # email      /email
-export PHOTON_SIGNING_SECRET=...      # imessage   /imessage
-export KAKAO_BOT_TOKEN=...            # kakaotalk  /kakaotalk
-export KAKAO_WEBHOOK_SECRET=...       # kakaotalk  /kakaotalk
-export LINE_CHANNEL_SECRET=...        # line       /line
-export LINE_CHANNEL_ACCESS_TOKEN=...  # line       /line
-export ZOOM_SDK_KEY=...               # meetings   /meetings
-export ZOOM_SDK_SECRET=...            # meetings   /meetings
-export SIGNAL_CLI_URL=...             # signal     /signal
-export SLACK_SIGNING_SECRET=...       # slack      /slack
-export TWITCH_CLIENT_ID=...           # streaming  /streaming
-export KICK_STREAM_KEY=...            # streaming  /streaming
-export TELEGRAM_BOT_TOKEN=...         # telegram   /telegram
-export TELEGRAM_WEBHOOK_SECRET=...    # telegram   /telegram
-export VIBER_AUTH_TOKEN=...           # viber      /viber
-export VIBER_WEBHOOK_SECRET=...       # viber      /viber
-export WECOM_TOKEN=...                # wechat     /wechat
-export WECOM_ENCODING_AES_KEY=...     # wechat     /wechat
-export WECOM_ROBOT_KEY=...            # wechat     /wechat
-export WAHA_HMAC_KEY=...              # whatsapp   /whatsapp
+export DISCORD_BOT_TOKEN=...          # discord     /discord
+export CARLYEMAIL_SIGNING_SECRET=...  # email       /email
+export HEYPHONY_MAIL_SECRET=...       # email       /email
+export GOOGLE_CHAT_AUDIENCE=...       # googlechat  /googlechat
+export GOOGLE_CHAT_ACCESS_TOKEN=...   # googlechat  /googlechat
+export PHOTON_SIGNING_SECRET=...      # imessage    /imessage
+export KAKAO_BOT_TOKEN=...            # kakaotalk   /kakaotalk
+export KAKAO_WEBHOOK_SECRET=...       # kakaotalk   /kakaotalk
+export LINE_CHANNEL_SECRET=...        # line        /line
+export LINE_CHANNEL_ACCESS_TOKEN=...  # line        /line
+export ZOOM_SDK_KEY=...               # meetings    /meetings
+export ZOOM_SDK_SECRET=...            # meetings    /meetings
+export MESSENGER_APP_SECRET=...       # messenger   /messenger
+export MESSENGER_VERIFY_TOKEN=...     # messenger   /messenger
+export MESSENGER_PAGE_TOKEN=...       # messenger   /messenger
+export SIGNAL_CLI_URL=...             # signal      /signal
+export SLACK_SIGNING_SECRET=...       # slack       /slack
+export TWITCH_CLIENT_ID=...           # streaming   /streaming
+export KICK_STREAM_KEY=...            # streaming   /streaming
+export TELEGRAM_BOT_TOKEN=...         # telegram    /telegram
+export TELEGRAM_WEBHOOK_SECRET=...    # telegram    /telegram
+export VIBER_AUTH_TOKEN=...           # viber       /viber
+export VIBER_WEBHOOK_SECRET=...       # viber       /viber
+export WECOM_TOKEN=...                # wechat      /wechat
+export WECOM_ENCODING_AES_KEY=...     # wechat      /wechat
+export WECOM_ROBOT_KEY=...            # wechat      /wechat
+export WAHA_HMAC_KEY=...              # whatsapp    /whatsapp
 ```
 <!-- exports:end -->
 
