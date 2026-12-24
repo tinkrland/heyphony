@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 
+import bluebubbles
 import testapple
 
 
@@ -51,7 +52,8 @@ def cmd_addresses(args):
 
 
 def cmd_refused(args):
-    _out({"refused": testapple.REFUSED,
+    """both halves, because the client refuses six things the lane never sees and a page of one half lies by omission."""
+    _out({"refused": {"lane": testapple.REFUSED, "client": bluebubbles.REFUSED},
           "means": "each one is a thing this branch will not claim, and the reason is the sentence"})
     return 0
 

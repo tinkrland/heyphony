@@ -240,7 +240,10 @@ class TestTheCommand(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("phone-number", said["lanes"])
         code, said = self.run_cli(["refused"])
-        self.assertIn("assume-apple-will-not-notice", said["refused"])
+        self.assertIn("assume-apple-will-not-notice", said["refused"]["lane"])
+        # the client refuses six things the lane never sees, and a verb that printed one half would lie by omission
+        self.assertIn("delivered", said["refused"]["client"])
+        self.assertIn("one-server-for-the-fleet", said["refused"]["client"])
 
     def test_explain_names_a_price_per_identity(self):
         self.assertIn("each", testapple.explain())
@@ -305,6 +308,33 @@ class TestTheAddressIsTheWholeRequirement(unittest.TestCase):
         self.assertIsNone(self.ta.lane("nonsense"))
 
 
+def fake_bluebubbles(status=200, body='{"status":200,"message":"Message sent!","data":{"guid":"iMessage;-;abc"}}'):
+    """the mac, as an opener: records the request and answers with what the client would."""
+    seen = {}
+
+    class Reply:
+        def __init__(self):
+            self.status = status
+            self.body = body.encode()
+
+        def read(self):
+            return self.body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *said):
+            return False
+
+    def opener(request, timeout=None):
+        seen["url"] = request.full_url
+        seen["method"] = request.get_method()
+        seen["body"] = json.loads(request.data.decode()) if request.data else None
+        return Reply()
+
+    return opener, seen
+
+
 class TestTheClientWasReadOffTheRoutes(unittest.TestCase):
     """bluebubbles was named as the bridge before anybody opened it, so these pin what the repo actually says."""
 
@@ -313,29 +343,7 @@ class TestTheClientWasReadOffTheRoutes(unittest.TestCase):
         self.bb = bluebubbles
 
     def fake(self, status=200, body='{"status":200,"message":"Message sent!","data":{"guid":"iMessage;-;abc"}}'):
-        seen = {}
-
-        class Reply:
-            def __init__(self):
-                self.status = status
-                self.body = body.encode()
-
-            def read(self):
-                return self.body
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *said):
-                return False
-
-        def opener(request, timeout=None):
-            seen["url"] = request.full_url
-            seen["method"] = request.get_method()
-            seen["body"] = json.loads(request.data.decode()) if request.data else None
-            return Reply()
-
-        return opener, seen
+        return fake_bluebubbles(status, body)
 
     def test_the_password_goes_in_the_query_because_the_middleware_reads_it_there(self):
         self.assertEqual(self.bb.AUTH_PARAM, "password")
@@ -483,6 +491,103 @@ class TestTheAddressIsAnInboxYouAlreadyRun(unittest.TestCase):
         self.assertIn("the address can come from the email lane", page)
         self.assertIn("carlyemail", page)
         self.assertIn("apple's account security", page)
+
+
+class TestTheTwoRoutesNobodyDrove(unittest.TestCase):
+    """query and new chat were the two routes with no test, which is the same as two routes nobody drove."""
+
+    def setUp(self):
+        import bluebubbles as bb
+        self.bb = bb
+
+    def test_a_query_carries_the_paging_the_app_itself_sends(self):
+        opener, seen = fake_bluebubbles(body='{"status":200,"data":[]}')
+        said = self.bb.query_messages("http://mac:1234", "pw", limit=5, offset=10, opener=opener)
+        self.assertTrue(said["ok"])
+        self.assertEqual(seen["body"]["limit"], 5)
+        self.assertEqual(seen["body"]["offset"], 10)
+        self.assertEqual(seen["body"]["with"], ["chats", "handles"])
+        self.assertIn("/api/v1/message/query?password=pw", seen["url"])
+
+    def test_after_is_sent_only_when_it_is_asked_for(self):
+        opener, seen = fake_bluebubbles(body='{"status":200,"data":[]}')
+        self.bb.query_messages("http://mac:1234", "pw", opener=opener)
+        self.assertNotIn("after", seen["body"], "an absent after must not be sent as null")
+        self.bb.query_messages("http://mac:1234", "pw", after=99, opener=opener)
+        self.assertEqual(seen["body"]["after"], 99)
+
+    def test_a_query_returns_the_rows_and_says_whose_they_are(self):
+        opener, _ = fake_bluebubbles(body='{"status":200,"data":[{"guid":"a"},{"guid":"b"}]}')
+        said = self.bb.query_messages("http://mac:1234", "pw", opener=opener)
+        self.assertEqual([row["guid"] for row in said["rows"]], ["a", "b"])
+        self.assertIn("every seat", said["means"], "one mac's history is not the fleet's history")
+
+    def test_a_new_chat_needs_an_address_and_does_not_call_the_mac_without_one(self):
+        calls = []
+
+        def opener(request, timeout=None):
+            calls.append(request.full_url)
+            raise AssertionError("the mac was called with no address")
+
+        said = self.bb.new_chat("http://mac:1234", "pw", [], opener=opener)
+        self.assertFalse(said["ok"])
+        self.assertIn("at least one address", said["why"])
+        self.assertEqual(calls, [])
+
+    def test_a_new_chat_returns_the_guid_it_was_given(self):
+        opener, seen = fake_bluebubbles(body='{"status":200,"data":{"guid":"iMessage;-;+15551234567"}}')
+        said = self.bb.new_chat("http://mac:1234", "pw", ["+15551234567"], opener=opener)
+        self.assertTrue(said["ok"])
+        self.assertEqual(said["guid"], "iMessage;-;+15551234567")
+        self.assertEqual(seen["body"], {"addresses": ["+15551234567"]})
+        self.assertIn("/api/v1/chat/new?password=pw", seen["url"])
+
+    def test_a_failed_new_chat_reports_no_guid(self):
+        opener, _ = fake_bluebubbles(body='{"status":500,"message":"boom","data":{"error":1}}')
+        said = self.bb.new_chat("http://mac:1234", "pw", ["+15551234567"], opener=opener)
+        self.assertFalse(said["ok"])
+        self.assertIsNone(said["guid"], "a guid from a failed chat is a chat that does not exist")
+
+
+class TestNothingCanBeDroppedQuietly(unittest.TestCase):
+    """the omni branch learned this the hard way: a test that walks a table cannot see an entry leave it."""
+
+    def setUp(self):
+        import bluebubbles as bb
+        import testapple as ta
+        self.ta, self.bb = ta, bb
+
+    def test_the_four_ramps_are_four_and_the_page_says_four(self):
+        self.assertEqual(sorted(self.ta.HOSTS),
+                         ["hostmyapple", "macduty", "macstadium", "scaleway"])
+        page = (ROOT / "readme.md").read_text(encoding="utf-8").lower()
+        self.assertIn("the four ramps", page, "the heading counts the hosts, so a fifth would read as a fourth")
+
+    def test_the_two_bridges_are_the_two_that_were_judged(self):
+        self.assertEqual(sorted(self.ta.BRIDGES), ["airmessage", "bluebubbles"])
+
+    def test_the_lane_and_its_aliases_name_only_lanes_that_exist(self):
+        self.assertEqual(sorted(self.ta.LANES), ["byo-apple-id", "phone-number"])
+        for old, new in self.ta.ALIASES.items():
+            self.assertIn(new, self.ta.LANES, f"{old} points at {new}, which is not a lane")
+
+    def test_the_address_sources_are_the_three_that_were_checked(self):
+        self.assertEqual(sorted(self.ta.ADDRESS_SOURCES), ["agentmail", "carlyemail", "icloud"])
+
+    def test_neither_half_can_lose_a_refusal(self):
+        self.assertEqual(sorted(self.ta.REFUSED), [
+            "a-number-for-the-identity", "a-number-you-do-not-own", "an-esim-lane", "an-icloud-address-only",
+            "assume-apple-will-not-notice", "bulk-from-consumer-accounts", "green-bubble",
+            "one-address-two-identities", "one-apple-id-across-accounts"])
+        self.assertEqual(sorted(self.bb.REFUSED), [
+            "a-header-password", "apple-script-without-a-temp-guid", "assume-the-private-api", "delivered",
+            "one-server-for-the-fleet", "retry-through-a-throttle"])
+
+    def test_the_source_commit_is_the_one_that_was_read(self):
+        self.assertEqual(self.bb.SOURCE["repo"], "BlueBubblesApp/bluebubbles-server")
+        self.assertEqual(self.bb.SOURCE["commit"], "76d2b2e")
+        self.assertEqual(self.bb.AUTH_PARAMS, ("guid", "password", "token"))
+        self.assertEqual(sorted(self.bb.METHODS), ["apple-script", "private-api"])
 
 
 if __name__ == "__main__":

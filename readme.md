@@ -94,6 +94,20 @@ not the identity, which stays an address. the cheap version is one number enroll
 thorough version is a trusted device on the rented mac, and either way the lane needs no esim and no number as
 an identity.
 
+## what the command answers for both halves
+
+`bin/test-apple refused` prints the lane's nine refusals and the client's six side by side, because they are two
+different halves of one branch and a page of one half lies by omission. the client refuses to call a send
+`delivered` (the mac's word is not a carrier receipt), to put the password in a header, to send apple-script
+without a temp guid, to assume the private api, to run one server for the fleet, and to retry through a
+throttle. the lane refuses a number as the identity, an esim lane, a number you do not own, an icloud address
+as the whole requirement, one apple id across accounts, one address as two identities, bulk from consumer
+accounts, assuming apple will not notice, and the green bubble.
+
+the two routes nobody drove are driven now: `message/query` carries the paging the app itself sends and sends
+`after` only when it is asked for, and `chat/new` refuses to call the mac with no address and reports no guid
+when the chat failed. both were written from the source read, not from a shape that seemed likely.
+
 ## the four ramps
 
 prices are what each vendor asks for its smallest dedicated apple silicon box, in the currency it quotes,
