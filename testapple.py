@@ -28,7 +28,10 @@ HOSTS = {
         "monthly": 75, "currency": "EUR", "ram_gb": 8, "chip": "M1", "region": "eu",
         "docs": "https://www.scaleway.com/en/pricing/apple-silicon/",
         "why": "an M1 dedicated at EUR75/month, or EUR0.11/hour, provisioned in minutes rather than days",
-        "verified": False,
+        "verified": True,
+        "read": '2026-12-24',
+        "read_from": 'https://www.scaleway.com/en/pricing/apple-silicon/',
+        "saw": 'M1-M Apple M1 8C/8C/16C 3.2GHz, 8 GB, 1x256 GB SSD, 1 Gbps: EUR75 / month, EUR0.11 / hour',
     },
     "macstadium": {
         "name": "MacStadium",
@@ -46,10 +49,13 @@ HOSTS = {
     },
     "hostmyapple": {
         "name": "HostMyApple",
-        "monthly": 60, "currency": "USD", "ram_gb": 16, "chip": "i7", "region": "us",
+        "monthly": 59.99, "currency": "USD", "ram_gb": 16, "chip": "i7", "region": "us",
         "docs": "https://www.hostmyapple.com/dedicated-mac-hosting",
         "why": "the cheapest dedicated tier seen: from $59.99/month, and it is an intel mini with 16GB",
-        "verified": False,
+        "verified": True,
+        "read": '2026-12-24',
+        "read_from": 'https://www.hostmyapple.com/dedicated-mac-hosting',
+        "saw": 'Mac mini Dedicated Cloud 3.0GHz i7 16GB macOS Monterey $59.99/mo, and an M1 8GB tier at $64.99 on the same page',
     },
 }
 

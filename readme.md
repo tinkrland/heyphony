@@ -111,8 +111,13 @@ when the chat failed. both were written from the source read, not from a shape t
 ## the four ramps
 
 prices are what each vendor asks for its smallest dedicated apple silicon box, in the currency it quotes,
-because converting here would invent an exchange rate nobody checked. every row is `verified: false`: the figure
-was seen in a search result, not read off the vendor's own pricing page by a person.
+because converting here would invent an exchange rate nobody checked. two rows are now `verified: true` because
+the figure was read off the vendor's own page on 2026-12-24: HostMyApple's dedicated page lists the 3.0GHz i7 with
+16GB at $59.99/mo, and Scaleway's apple silicon page lists the M1 with 8GB at EUR75/month or EUR0.11/hour, both
+with the whole spec line quoted in the row's `saw` field. two are still `verified: false` and say so: MacStadium
+and MacDuty render their prices with javascript and neither page answered a plain fetch, so their figures remain
+what a search result said rather than what the vendor published. a firecrawl key would close that, and until then
+the row is honest rather than rounded.
 
 | host | monthly | chip | where | what it is |
 | --- | --- | --- | --- | --- |

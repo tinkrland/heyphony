@@ -53,7 +53,9 @@ class TestTheMacsAreRealAndPriced(unittest.TestCase):
         self.assertEqual(sorted(r["host"] for r in rows),
                          ["hostmyapple", "macduty", "macstadium", "scaleway"])
         for row in rows:
-            self.assertIsInstance(row["monthly"], int)
+            # a read price is the vendor's own figure, so 59.99 is allowed and 60 would be a rounding of it
+            self.assertIsInstance(row["monthly"], (int, float))
+            self.assertNotIsInstance(row["monthly"], bool)
             self.assertGreater(row["monthly"], 0)
             self.assertIn(row["currency"], ("EUR", "USD"))
             self.assertTrue(row["docs"].startswith("https://"))
@@ -62,9 +64,18 @@ class TestTheMacsAreRealAndPriced(unittest.TestCase):
         prices = [row["monthly"] for row in testapple.hosts()]
         self.assertEqual(prices, sorted(prices))
 
-    def test_not_one_price_is_verified(self):
+    def test_a_price_is_verified_only_where_the_vendor_page_was_read(self):
+        """two were read off the page on 2026-12-24 and two were not, and the flag has to say which is which."""
+        read = sorted(row["host"] for row in testapple.hosts() if row["verified"])
+        self.assertEqual(read, ["hostmyapple", "scaleway"])
         for row in testapple.hosts():
-            self.assertFalse(row["verified"], f"{row['host']} claims a price nobody read off the vendor page")
+            if row["verified"]:
+                self.assertTrue(row.get("read"), f"{row['host']} claims verification and names no date")
+                self.assertTrue(str(row.get("read_from") or "").startswith("https://"),
+                                f"{row['host']} claims verification and names no page")
+                self.assertIn(str(row.get("saw") or "").strip() != "", (True,), f"{row['host']} read the page and quoted nothing")
+            else:
+                self.assertFalse(row.get("read"), f"{row['host']} names a date and claims not to have read the page")
 
     def test_every_ramp_names_the_chip_it_rents(self):
         for row in testapple.hosts():
@@ -588,6 +599,41 @@ class TestNothingCanBeDroppedQuietly(unittest.TestCase):
         self.assertEqual(self.bb.SOURCE["commit"], "76d2b2e")
         self.assertEqual(self.bb.AUTH_PARAMS, ("guid", "password", "token"))
         self.assertEqual(sorted(self.bb.METHODS), ["apple-script", "private-api"])
+
+
+class TestThePageSaysWhatWasRead(unittest.TestCase):
+    """the page used to say every price was a snippet; two are not, and a page that says the wrong thing is the bug."""
+
+    def page(self):
+        return (ROOT / "readme.md").read_text(encoding="utf-8")
+
+    def test_the_page_names_the_two_that_were_read_and_the_two_that_were_not(self):
+        page = " ".join(self.page().split())
+        self.assertIn("two rows are now `verified: true`", page)
+        self.assertIn("HostMyApple", page)
+        self.assertIn("Scaleway", page)
+        self.assertIn("MacStadium and MacDuty render their prices with javascript", page)
+
+    def test_the_page_no_longer_says_every_row_is_a_snippet(self):
+        self.assertNotIn("every row is `verified: false`", self.page())
+
+    def test_the_quoted_spec_line_carries_the_price_it_was_read_for(self):
+        for row in testapple.hosts():
+            if not row["verified"]:
+                continue
+            saw = str(row.get("saw") or "")
+            self.assertIn("$" if row["currency"] == "USD" else "EUR", saw,
+                          f"{row['host']} quotes a spec line that does not carry its own price")
+            self.assertIn(str(int(row["monthly"])) if row["monthly"] == int(row["monthly"]) else f"{row['monthly']:.2f}",
+                          saw.replace(",", ""), f"{row['host']} quotes a price that is not the one in the row")
+
+    def test_a_read_row_cites_the_same_host_it_names_as_its_docs(self):
+        for row in testapple.hosts():
+            if not row["verified"]:
+                continue
+            self.assertIn(row["read_from"].split("/")[2].replace("www.", ""),
+                          row["docs"].split("/")[2].replace("www.", ""),
+                          f"{row['host']} was read off one site and points a reader at another")
 
 
 if __name__ == "__main__":
