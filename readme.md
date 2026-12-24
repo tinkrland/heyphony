@@ -110,21 +110,29 @@ when the chat failed. both were written from the source read, not from a shape t
 
 ## the four ramps
 
-prices are what each vendor asks for its smallest dedicated apple silicon box, in the currency it quotes,
-because converting here would invent an exchange rate nobody checked. two rows are now `verified: true` because
-the figure was read off the vendor's own page on 2026-12-24: HostMyApple's dedicated page lists the 3.0GHz i7 with
-16GB at $59.99/mo, and Scaleway's apple silicon page lists the M1 with 8GB at EUR75/month or EUR0.11/hour, both
-with the whole spec line quoted in the row's `saw` field. two are still `verified: false` and say so: MacStadium
-and MacDuty render their prices with javascript and neither page answered a plain fetch, so their figures remain
-what a search result said rather than what the vendor published. a firecrawl key would close that, and until then
-the row is honest rather than rounded.
+prices are what each vendor asks for its smallest dedicated box, in the currency it quotes, because converting
+here would invent an exchange rate nobody checked. three rows were read off the vendor's own page on 2026-12-24 and
+are `verified: true`: HostMyApple's dedicated page lists the 3.0GHz i7 with 16GB at $59.99/mo, Scaleway's apple
+silicon page lists the M1 with 8GB at EUR75/month or EUR0.11/hour, and MacDuty's page lists the 2020 M1 at US$58 a
+month paid yearly plus VAT or US$8.79 a day. each row quotes the line it was read from in its `saw` field, so the
+claim can be checked without trusting this paragraph.
+
+one row is `verified: false` and `published: false`, which is a different thing from a price nobody got round to
+reading: MacStadium publishes no price at all. its pricing page routes Orka, remote desktops and Mac Cloud Compute
+to contact sales, five times over, and carries no figure, so the $109 in the row is what a search result said about
+a page that does not say it. that row stays because the operator is real and the number is a placeholder, and it is
+labelled as one rather than rounded into the table.
+
+MacDuty was the row this exercise corrected: it said EUR109 for an M4, and the vendor's own page says US$58 for an
+M1, US$84 for an M4, and a day rental from EUR7.99. a figure that came from a snippet was wrong in currency, in
+chip and in price, which is the argument for reading pages rather than searching them.
 
 | host | monthly | chip | where | what it is |
 | --- | --- | --- | --- | --- |
 | HostMyApple | $59.99 | intel i7, 16GB | us | the cheapest dedicated tier seen, and the oldest chip |
 | Scaleway | €75 | M1, 8GB | eu | provisioned in minutes, hourly billing if a month is too much |
-| MacStadium | $109 | M1, 8GB | us | the mature operator, more paper trail, more support |
-| MacDuty | €109 | M4, 8GB | eu | flat monthly or €7.99/day before VAT, eu racks |
+| MacStadium | contact sales | M1, 8GB | us | publishes no price: the $109 is a snippet, and the row says so |
+| MacDuty | US$58 | M1, 8GB | eu | paid yearly plus VAT, or US$8.79/day, eu racks |
 
 `heyphony`-style arithmetic, printed rather than asserted: twelve identities on Scaleway is €6.25 each before
 any bridge or apple-account risk, and ten on HostMyApple is $6.00 each. that is the number the whole branch is

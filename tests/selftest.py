@@ -65,9 +65,9 @@ class TestTheMacsAreRealAndPriced(unittest.TestCase):
         self.assertEqual(prices, sorted(prices))
 
     def test_a_price_is_verified_only_where_the_vendor_page_was_read(self):
-        """two were read off the page on 2026-12-24 and two were not, and the flag has to say which is which."""
+        """three were read off the page on 2026-12-24 and one is not published at all, and the flags say which."""
         read = sorted(row["host"] for row in testapple.hosts() if row["verified"])
-        self.assertEqual(read, ["hostmyapple", "scaleway"])
+        self.assertEqual(read, ["hostmyapple", "macduty", "scaleway"])
         for row in testapple.hosts():
             if row["verified"]:
                 self.assertTrue(row.get("read"), f"{row['host']} claims verification and names no date")
@@ -76,6 +76,20 @@ class TestTheMacsAreRealAndPriced(unittest.TestCase):
                 self.assertIn(str(row.get("saw") or "").strip() != "", (True,), f"{row['host']} read the page and quoted nothing")
             else:
                 self.assertFalse(row.get("read"), f"{row['host']} names a date and claims not to have read the page")
+
+    def test_a_row_the_vendor_does_not_publish_says_that_rather_than_looking_unread(self):
+        """MacStadium's page routes every product to contact sales, which is not the same as a price nobody fetched.
+
+        the distinction is worth a test because the two read identically in a table: one is work left undone, the
+        other is a vendor that does not publish, and only one of them can be fixed by fetching the page again.
+        """
+        unpublished = [row for row in testapple.hosts() if row.get("published") is False]
+        self.assertEqual([row["host"] for row in unpublished], ["macstadium"])
+        for row in unpublished:
+            self.assertFalse(row["verified"], f"{row['host']} is unpublished and claims to have been read")
+            self.assertIn("contact sales", str(row.get("saw") or "").lower(),
+                          "an unpublished row says what the page said instead of a figure")
+            self.assertTrue(row.get("why"), "an unpublished row still has to explain where its number came from")
 
     def test_every_ramp_names_the_chip_it_rents(self):
         for row in testapple.hosts():
@@ -607,12 +621,14 @@ class TestThePageSaysWhatWasRead(unittest.TestCase):
     def page(self):
         return (ROOT / "readme.md").read_text(encoding="utf-8")
 
-    def test_the_page_names_the_two_that_were_read_and_the_two_that_were_not(self):
+    def test_the_page_names_the_three_that_were_read_and_the_one_that_is_not_published(self):
+        """the page's job is to say which figure is a fact, which is a placeholder, and why the two differ."""
         page = " ".join(self.page().split())
-        self.assertIn("two rows are now `verified: true`", page)
-        self.assertIn("HostMyApple", page)
-        self.assertIn("Scaleway", page)
-        self.assertIn("MacStadium and MacDuty render their prices with javascript", page)
+        self.assertIn("three rows were read off the vendor's own page", page)
+        for named in ("HostMyApple", "Scaleway", "MacDuty"):
+            self.assertIn(named, page)
+        self.assertIn("MacStadium publishes no price at all", page)
+        self.assertIn("US$58 for an M1", page, "the corrected figure is on the page, not only in the dict")
 
     def test_the_page_no_longer_says_every_row_is_a_snippet(self):
         self.assertNotIn("every row is `verified: false`", self.page())
