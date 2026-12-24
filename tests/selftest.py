@@ -1601,6 +1601,20 @@ class TestOneMouthThirteenCarriers(unittest.TestCase):
             self.assertTrue(row["mouth"] or row.get("why"), f"{name} has neither a mouth nor a reason")
             self.assertFalse(row["mouth"] and row.get("why"), f"{name} claims both")
 
+    def test_a_lane_cannot_lose_its_mouth_by_deleting_the_row(self):
+        """the inventory fills a missing row with "unwired outbound", so a deleted mouth reads as a closed one.
+
+        this is the same hole the docked list had: a coverage test that walks a table cannot see an entry leave
+        it. the tables are pinned, so a lane is either wired or refused by name and never quietly neither.
+        """
+        from comms import registry
+        lanes = set(registry.folders())
+        wired, refused = set(self.mouth.MOUTHS), set(self.mouth.MOUTH_WHY)
+        self.assertEqual(wired | refused, lanes, "a lane is in neither table, so the inventory would call it unwired")
+        self.assertFalse(wired & refused, "a lane is in both tables, and one of the two is a lie")
+        self.assertEqual(len(wired), 11, "eleven lanes build their own request")
+        self.assertEqual(sorted(refused), ["imessage", "meetings", "signal", "streaming"])
+
     def test_a_mouth_is_a_plan_the_lane_already_owns(self):
         """the mouth asks the lane rather than reimplementing its api, so the lane's own rules apply."""
         for lane, row in self.mouth.MOUTHS.items():
