@@ -28,6 +28,7 @@ the message. that is the truth about this rail, and it is why the wait is a flag
 """
 import json
 import os
+import pathlib
 import time
 
 GATE = "HEYPHONY_CALL"
@@ -45,6 +46,68 @@ REFUSES = {
     "bulk-or-scheduled": "no queue, no retries, no quiet-hours engine: dial when a human asked",
     "recording": "nothing is recorded here, and whether the far end records is theirs",
 }
+
+
+# the agent's own words, kept so a voicemail is a message somebody set rather than a string retyped at
+# 2am. it is stored beside the rest of the state because it is a preference, not a secret, and it is
+# written 0600 because what an agent says on a stranger's voicemail is nobody else's business.
+DEFAULT_MESSAGE = ("Hi, this is the assistant on this number. I missed your call. Leave your name, "
+                   "what you need and the best number for you, and a text to this line reaches me "
+                   "faster than a call back.")
+GREETING_ENV = "HEYPHONY_VOICEMAIL"
+
+
+def greeting_path(env=None):
+    env = env or os.environ
+    where = env.get(GREETING_ENV)
+    if where:
+        return pathlib.Path(where).expanduser()
+    return pathlib.Path.home() / ".config/heyphony/voicemail.json"
+
+
+def greeting(env=None):
+    """the message a voicemail says when nobody passed one, and where it came from."""
+    env = env or os.environ
+    path = greeting_path(env)
+    said = {"message": DEFAULT_MESSAGE, "source": "default", "path": str(path),
+            "means": "the agent's own words, set with --greeting or shipped as the default"}
+    if not path.exists():
+        return said
+    try:
+        held = json.loads(path.read_text(encoding="utf-8"))
+        message = str((held or {}).get("message") or "").strip()
+    except (OSError, ValueError):
+        said["source"] = "default"
+        said["means"] = ("the stored greeting could not be read, so the default is used rather than a "
+                         "call placed with an empty message")
+        return said
+    if not message:
+        return said
+    said.update({"message": message, "source": "set", "set_at": (held or {}).get("set_at")})
+    return said
+
+
+def set_greeting(message, env=None):
+    """store the message a voicemail says by default. refuses what plan() would refuse, at the edit."""
+    env = env or os.environ
+    text = str(message or "").strip()
+    if not text:
+        return {"ok": False, "why": "an empty greeting is a silent voicemail",
+                "refuses": REFUSES}
+    if len(text) > MAX_CHARS:
+        return {"ok": False, "why": "too long to be a voicemail", "chars": len(text), "max": MAX_CHARS,
+                "means": "refused rather than cut: a truncated greeting ends mid-sentence at a stranger"}
+    path = greeting_path(env)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"message": text, "set_at": _stamp()}, indent=1), encoding="utf-8")
+    os.chmod(path, 0o600)
+    return {"ok": True, "message": text, "chars": len(text), "path": str(path),
+            "spoken_seconds": spoken_seconds(text), "means": "every voicemail without --message says this"}
+
+
+def _stamp():
+    """utc, because a greeting's date is read on another machine than the one that set it."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def spoken_seconds(message):
@@ -109,6 +172,12 @@ def plan(to, message, wait=DEFAULT_WAIT, env=None):
     if not outbox.one_recipient(to):
         problems.append({"why": "one recipient: a single e164 number, never a list or a loop",
                          "got": to})
+    if not str(message or "").strip():
+        held = greeting(env)
+        message = held["message"]
+        said_greeting = held["source"]
+    else:
+        said_greeting = "flag"
     seconds = spoken_seconds(message)
     if len(str(message or "")) > MAX_CHARS:
         problems.append({"why": "too long to be a voicemail", "chars": len(str(message or "")),
@@ -122,6 +191,7 @@ def plan(to, message, wait=DEFAULT_WAIT, env=None):
         "to": to,
         "room": room_for(to),
         "chars": len(str(message or "")),
+        "greeting": said_greeting,
         "spoken_seconds": seconds,
         "wait_after_answer": int(wait),
         "gate": {"env": GATE, "value": GATE_OPEN, "open": gate(env)},

@@ -619,11 +619,24 @@ def cmd_lookup(args):
 def cmd_voicemail(args):
     """one call, one person, a message spoken after whatever answers picks up."""
     from src.manage.outgoing import voicemail
-    if not args.to or not args.message:
-        _out({"placed": False, "why": "voicemail needs --to and --message",
+    if getattr(args, "greeting", None) is not None:
+        if str(args.greeting or "").strip():
+            said = voicemail.set_greeting(args.greeting)
+        else:
+            held = voicemail.greeting()
+            said = {"ok": True, **held}
+        _out(said)
+        return 0 if said.get("ok") else 1
+    if not args.to:
+        held = voicemail.greeting()
+        _out({"placed": False, "why": "voicemail needs --to, and a message or a stored greeting",
               "usage": 'heyphony voicemail --to +15551234567 --message "sorry we missed you" --send',
+              "greeting": {"message": held["message"], "source": held["source"]},
               "refuses": voicemail.REFUSES})
         return 1
+    if not args.message:
+        # the agent's own words rather than a refusal: this is the message somebody set for the line
+        args.message = voicemail.greeting()["message"]
     answer = voicemail.leave(args.to, args.message, wait=args.wait, allow=bool(args.send))
     if args.curl:
         answer["curl"] = voicemail.as_curl(voicemail.dial_request(dict(os.environ), args.to,
@@ -882,6 +895,8 @@ def build_parser():
     vm.add_argument("--send", action="store_true", help="actually dial, with HEYPHONY_CALL=allowed")
     vm.add_argument("--curl", action="store_true", help="print the livekit dial as a curl line")
     vm.add_argument("--agent", action="store_true", help="write the tts worker that speaks the message")
+    vm.add_argument("--greeting", nargs="?", const="", default=None, metavar="TEXT",
+                    help="set the message a voicemail says by default; bare --greeting shows it")
     vm.set_defaults(func=cmd_voicemail)
 
     gr = sub.add_parser("group", help="a small named conversation, one message per member")

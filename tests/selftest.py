@@ -6132,6 +6132,81 @@ class TestTheReceiptThatNeverComes(unittest.TestCase):
         self.assertIsNone(send.provider_id("anveo", '{"id": "x"}'))
 
 
+class TestTheVoicemailIsTheAgentsOwnWords(unittest.TestCase):
+    """a greeting somebody set, said once per call, on the same terms as the message it replaces."""
+
+    def setUp(self):
+        from src.manage.outgoing import voicemail
+        self.vm = voicemail
+        self.tmp = tempfile.mkdtemp()
+        # plan() refuses without the trunk, so a greeting test has to hold the four names the rail needs
+        self.env = {"HEYPHONY_VOICEMAIL": os.path.join(self.tmp, "voicemail.json"),
+                    "LIVEKIT_URL": "https://lk.example", "LIVEKIT_API_KEY": "k",
+                    "LIVEKIT_API_SECRET": "s", "LIVEKIT_SIP_TRUNK": "ST_x",
+                    "HEYPHONY_CALL": "allowed"}
+
+    def test_the_default_greeting_is_a_sentence_rather_than_a_placeholder(self):
+        said = self.vm.greeting(env={})
+        self.assertEqual(said["source"], "default")
+        text = said["message"]
+        self.assertTrue(text.endswith("."), "a greeting that stops mid-air reads as a cut recording")
+        for junk in ("lorem", "TODO", "your message here", "[", "]"):
+            self.assertNotIn(junk, text)
+        self.assertLessEqual(len(text), self.vm.MAX_CHARS)
+        self.assertLess(self.vm.spoken_seconds(text), self.vm.MAX_SPOKEN_SECONDS)
+
+    def test_a_set_greeting_is_stored_owner_only_and_read_back(self):
+        said = self.vm.set_greeting("Sam's line. Leave a number and I will text you back.", env=self.env)
+        self.assertTrue(said["ok"])
+        self.assertEqual(oct(os.stat(said["path"]).st_mode & 0o777), "0o600")
+        held = self.vm.greeting(env=self.env)
+        self.assertEqual(held["source"], "set")
+        self.assertIn("text you back", held["message"])
+        self.assertTrue(held["set_at"], "a stored greeting carries the day it was set")
+
+    def test_an_empty_or_endless_greeting_is_refused_rather_than_trimmed(self):
+        self.assertFalse(self.vm.set_greeting("   ", env=self.env)["ok"])
+        long_one = "a " * (self.vm.MAX_CHARS // 2 + 10)
+        said = self.vm.set_greeting(long_one, env=self.env)
+        self.assertFalse(said["ok"])
+        self.assertIn("refused rather than cut", said["means"])
+
+    def test_a_voicemail_with_no_message_says_the_greeting_and_says_so(self):
+        self.vm.set_greeting("Leave it after the tone.", env=self.env)
+        said = self.vm.plan("+15551234567", "", env=self.env)
+        self.assertTrue(said["ok"], said)
+        self.assertEqual(said["greeting"], "set")
+        # plan() reports the length it measured rather than the words, so the greeting is proven by its size
+        self.assertEqual(said["chars"], len("Leave it after the tone."))
+        self.assertEqual(said["spoken_seconds"], self.vm.spoken_seconds("Leave it after the tone."))
+        named = self.vm.plan("+15551234567", "typed this time", env=self.env)
+        self.assertEqual(named["greeting"], "flag")
+
+    def test_a_broken_greeting_file_falls_back_and_says_why(self):
+        pathlib.Path(self.env["HEYPHONY_VOICEMAIL"]).write_text("{not json", encoding="utf-8")
+        held = self.vm.greeting(env=self.env)
+        self.assertEqual(held["source"], "default")
+        self.assertIn("could not be read", held["means"])
+        self.assertTrue(self.vm.plan("+15551234567", "", env=self.env)["ok"],
+                        "an unreadable preference is not a reason to place no call")
+
+    def test_the_command_sets_and_shows_the_greeting(self):
+        import contextlib
+        import io
+        import json as jsonlib
+        buffer = io.StringIO()
+        with unittest.mock.patch.dict(os.environ, self.env, clear=False):
+            with contextlib.redirect_stdout(buffer):
+                code = telephony_cli.main(["voicemail", "--greeting", "Two rings, then me."])
+            self.assertEqual(code, 0)
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                code = telephony_cli.main(["voicemail", "--greeting"])
+        said = jsonlib.loads(buffer.getvalue())
+        self.assertEqual(code, 0)
+        self.assertIn("Two rings, then me.", said["message"])
+        self.assertEqual(said["source"], "set")
+
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
     result = unittest.TextTestRunner(verbosity=0).run(suite)
