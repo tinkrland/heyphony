@@ -646,7 +646,8 @@ def cmd_voicemail(args):
                              or pathlib.Path.home() / ".local/share/telephony")
         state.mkdir(parents=True, exist_ok=True)
         script = state / "voicemail_agent.py"
-        script.write_text(voicemail.agent_script(args.message, wait=args.wait))
+        script.write_text(voicemail.agent_script(args.message, wait=args.wait,
+                                                 spoken_as=voicemail.voice()["id"]))
         os.chmod(script, 0o600)
         answer["agent_script"] = str(script)
         answer["agent_command"] = f"python {script} dev"

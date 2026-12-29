@@ -1,0 +1,50 @@
+# beta: two things that only a live call can settle
+
+this folder is not part of the tree's claims. everything else in this repo is a plan with a test behind it, and
+these two are behaviours on a call: a sound a caller hears, and a person getting the phone before the agent does.
+neither can be proven by a suite, so both live here, imported by nothing, and the isolation is a test rather
+than a promise. `python -m src.beta` prints both plans and places nothing.
+
+## the voicemail voice, and why it sounded like the agent
+
+the greeting was spoken by a worker with `openai.TTS(voice="alloy")` baked into it, and that is the voice the
+livekit agent speaks in, so a caller who rang back heard one identity. that is the right default and a bad
+hardcode: `voicemail.voice()` now names it, `HEYPHONY_VOICE` moves it, and `plan()` reports `voice` with a
+`source` of `set` or `default`. the default stays the agent's own voice, because two voices for one number reads
+as two people.
+
+## hold: three kinds of quiet, and only one of them is a hold
+
+a caller can hear silence for three different reasons and only one is their fault. a **tool call** is the agent
+working: the line stays open, nothing is added, and the agent is expected back inside six seconds. a **hold** is
+a decision the agent made out loud: it says "one moment, I am still with you", then a quiet loop plays, low
+enough to talk over, with a word every four seconds so the loop is not the only thing holding the call. a
+**transfer** is a third person being dialled, and that has its own sound, a quiet ringback, which stops when the
+guest answers or the attempt fails.
+
+the point of the module is the boundary, not the music. `decide("tool", seconds=30)` fails, because a tool call
+that runs thirty seconds is a hold nobody announced, and the fix is to say it rather than to make the silence
+prettier. `decide("hold")` with no announcement fails, because a caller who hears music from nowhere has been
+parked by a machine. `decide("hold", first_turn=True)` fails, because the first thing a caller hears is a voice.
+
+## handoff: the person gets first refusal
+
+read off inkbox's hosted-call-agent docs on 2026-12-29 rather than guessed: `answer_delay_seconds` is a whole
+number from 1 to 20 that makes an incoming call ring before the voice agent answers, for the case where a
+person's line rings at the same time. null answers immediately, which is their default. it dials nobody, it is
+not forwarding, and minutes start when the agent answers rather than while it rings. their warning is the one
+worth copying: keep the delay shorter than the other line's voicemail timeout, or the voicemail answers first.
+`person_first()` takes that timeout and refuses a delay that loses the race, because "the agent may answer after
+the voicemail" is a plan that produces no conversation.
+
+the second half is inside a call: `handoff()` with `stay=False` transfers the caller and the agent leaves, with
+`stay=True` it adds a person and stays, and in that case the agent says it is there before the person connects,
+because an agent listening quietly on a handed-off call is a wiretap with a nicer name. while the person is
+being dialled the caller hears ringback, and if nobody joins the agent comes back at once, says it could not
+connect them, offers to take a message, and does not redial unless asked.
+
+## what neither of these has done
+
+no call. the hold sound has not played into a room, the delay has not rung a line, and nothing here detects who
+picked up a phone. the audio path belongs to the client that holds the call, so the sound is a plan until that
+client exists and a person has heard it. `honest.verified` is false in both modules and stays false until then.

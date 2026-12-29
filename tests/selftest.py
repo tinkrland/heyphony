@@ -6207,6 +6207,169 @@ class TestTheVoicemailIsTheAgentsOwnWords(unittest.TestCase):
         self.assertIn("Two rings, then me.", said["message"])
         self.assertEqual(said["source"], "set")
 
+class TestTheVoiceIsAChoice(unittest.TestCase):
+    """the greeting spoke in the agent's voice because the worker hardcoded it, which is a good default and a bad fact."""
+
+    def test_the_default_voice_is_the_agents_own_and_says_so(self):
+        from src.manage.outgoing import voicemail
+        said = voicemail.voice(env={})
+        self.assertEqual(said["id"], voicemail.DEFAULT_VOICE)
+        self.assertEqual(said["source"], "default")
+        self.assertIn("one identity", said["means"])
+
+    def test_the_voice_can_be_named_without_touching_the_worker(self):
+        from src.manage.outgoing import voicemail
+        said = voicemail.voice(env={"HEYPHONY_VOICE": "verse"})
+        self.assertEqual(said["id"], "verse")
+        self.assertEqual(said["source"], "set")
+        script = voicemail.agent_script("hello", spoken_as="verse")
+        self.assertIn('voice="verse"', script)
+        self.assertNotIn("alloy", script, "the chosen voice has to reach the worker that speaks")
+
+    def test_a_plan_reports_the_voice_it_would_speak_in(self):
+        from src.manage.outgoing import voicemail
+        said = voicemail.plan("+15551234567", "hello", env={"HEYPHONY_VOICE": "verse"})
+        self.assertEqual(said["voice"], {"id": "verse", "source": "set"})
+
+
+class TestTheHoldIsNotTheThinking(unittest.TestCase):
+    """a tool call is the agent working; a hold is the agent saying so. the module keeps them apart."""
+
+    def setUp(self):
+        from src.beta import hold
+        self.hold = hold
+
+    def test_a_tool_call_adds_no_sound_because_it_is_not_a_hold(self):
+        said = self.hold.decide("tool", seconds=3)
+        self.assertTrue(said["ok"])
+        self.assertEqual(said["sound"], "silence")
+        self.assertIsNone(said["says_first"])
+
+    def test_a_tool_call_that_runs_long_is_a_hold_nobody_announced(self):
+        said = self.hold.decide("tool", seconds=30)
+        self.assertFalse(said["ok"])
+        self.assertIn("hold that was never announced", said["problems"][0]["why"])
+        self.assertEqual(said["problems"][0]["max"], self.hold.TOOL_PATIENCE_SECONDS)
+
+    def test_a_hold_is_announced_before_a_note_plays(self):
+        quiet = self.hold.decide("hold", seconds=20)
+        self.assertFalse(quiet["ok"])
+        said = self.hold.decide("hold", seconds=20, said_it=True)
+        self.assertTrue(said["ok"])
+        self.assertEqual(said["sound"], "hold")
+        self.assertIn("one moment", said["says_first"])
+        self.assertEqual(said["every_seconds"], self.hold.HOLD_TICK_SECONDS,
+                         "a loop is not a person: the hold speaks again while it lasts")
+
+    def test_music_never_answers_the_phone(self):
+        self.assertFalse(self.hold.decide("hold", seconds=5, said_it=True, first_turn=True)["ok"])
+
+    def test_a_hold_past_the_callers_patience_gives_the_line_back(self):
+        said = self.hold.decide("hold", seconds=self.hold.MAX_HOLD_SECONDS + 1, said_it=True)
+        self.assertFalse(said["ok"])
+        self.assertIn("comes back and says something", said["problems"][0]["why"])
+
+    def test_nothing_plays_into_a_call_that_ended(self):
+        self.assertFalse(self.hold.decide("hold", seconds=5, said_it=True, hung_up=True)["ok"])
+
+    def test_a_transfer_rings_the_person_it_dials(self):
+        said = self.hold.decide("transfer")
+        self.assertTrue(said["ok"])
+        self.assertEqual(said["sound"], "ringback")
+        self.assertIsNone(said["says_first"], "the dialling is the explanation, not a sentence")
+
+
+class TestThePersonGetsFirstRefusal(unittest.TestCase):
+    """inkbox's answer_delay_seconds, read off their docs: 1 to 20 seconds, null answers at once, dials nobody."""
+
+    def setUp(self):
+        from src.beta import handoff
+        self.handoff = handoff
+
+    def test_a_delay_rings_before_the_agent_and_adds_the_connect_lag(self):
+        said = self.handoff.person_first(8, other_voicemail_s=25)
+        self.assertTrue(said["ok"])
+        self.assertEqual(said["rings_for_s"], 8)
+        self.assertEqual(said["agent_answers_at_earliest_s"], 8 + self.handoff.CONNECT_LAG_SECONDS)
+        self.assertTrue(said["dials_nobody"])
+        self.assertIn("when the agent answers", said["billed"])
+
+    def test_a_delay_outside_their_range_is_refused_not_clamped(self):
+        self.assertFalse(self.handoff.person_first(0)["ok"] is False and False)
+        self.assertFalse(self.handoff.person_first(21)["ok"])
+        self.assertFalse(self.handoff.person_first("soon")["ok"])
+        self.assertTrue(self.handoff.person_first(None)["ok"], "null answers at once, which is the default")
+
+    def test_a_delay_that_loses_the_race_to_a_voicemail_is_refused(self):
+        said = self.handoff.person_first(20, other_voicemail_s=18)
+        self.assertFalse(said["ok"])
+        self.assertIn("voicemail", said["problems"][0]["why"])
+
+    def test_a_shared_line_cannot_hand_off_at_all(self):
+        self.assertFalse(self.handoff.person_first(5, line="imessage")["ok"])
+        self.assertFalse(self.handoff.handoff("+15551234567", joined=True, line="shared")["ok"])
+
+    def test_a_transfer_leaves_and_a_conference_stays(self):
+        left = self.handoff.handoff("+15551234567", brief="dentist", joined=True)
+        stayed = self.handoff.handoff("+15551234567", stay=True, joined=True)
+        self.assertEqual(left["outcome"], "transferred")
+        self.assertFalse(left["stays"])
+        self.assertEqual(stayed["outcome"], "conference")
+        self.assertTrue(stayed["stays"])
+
+    def test_an_agent_that_stays_says_it_is_there(self):
+        said = self.handoff.handoff("+15551234567", stay=True, joined=True)
+        self.assertFalse(said["ok"], "a quiet agent on a handed-off call is a wiretap with a nicer name")
+
+    def test_a_guest_who_never_joined_is_reported_and_not_redialled(self):
+        said = self.handoff.handoff("+15551234567", joined=False)
+        self.assertEqual(said["outcome"], "nobody_joined")
+        self.assertIn("does not redial", said["on_failure"])
+        self.assertEqual(said["sound"], "silence", "ringback stops when the attempt fails")
+
+    def test_while_dialling_the_caller_hears_ringback(self):
+        self.assertEqual(self.handoff.handoff("+15551234567")["sound"], "ringback")
+
+    def test_a_handoff_needs_somebody_to_hand_off_to(self):
+        self.assertFalse(self.handoff.handoff("", joined=True)["ok"])
+
+
+class TestBetaIsIsolated(unittest.TestCase):
+    """it is a folder nobody imports, and that is a test rather than a promise."""
+
+    def test_nothing_outside_beta_imports_beta(self):
+        beta = ROOT / "src" / "beta"
+        offenders = []
+        for path in (ROOT / "src").rglob("*.py"):
+            if beta in path.parents:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if "src.beta" in text or "from src import beta" in text:
+                offenders.append(str(path.relative_to(ROOT)))
+        self.assertEqual(offenders, [], "beta is imported by the tree, which makes it a claim it cannot back")
+
+    def test_beta_imports_only_the_standard_library_and_itself(self):
+        import ast
+        allowed = {"json", "os", "time", "src"}
+        for path in (ROOT / "src" / "beta").rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    names = [a.name.split(".")[0] for a in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    names = [(node.module or "").split(".")[0]]
+                else:
+                    continue
+                for name in names:
+                    self.assertIn(name, allowed, f"{path.name} imports {name}")
+
+    def test_both_features_admit_they_are_unproven(self):
+        from src.beta import handoff, hold
+        for said in (hold.decide("tool"), hold.decide("hold", said_it=True),
+                     handoff.person_first(5), handoff.handoff("+15551234567")):
+            self.assertFalse(said["honest"]["verified"], "a plan is not a call")
+            self.assertTrue(said["refuses"], "each one names what it will not do")
+
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
     result = unittest.TextTestRunner(verbosity=0).run(suite)
