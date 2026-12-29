@@ -6272,6 +6272,33 @@ class TestTheHoldIsNotTheThinking(unittest.TestCase):
     def test_nothing_plays_into_a_call_that_ended(self):
         self.assertFalse(self.hold.decide("hold", seconds=5, said_it=True, hung_up=True)["ok"])
 
+    def test_a_hold_plays_elevator_music_unless_something_else_is_asked_for(self):
+        """the owner's call: a caller on hold hears something with a tune, and canned jazz is the floor."""
+        said = self.hold.decide("hold", seconds=20, said_it=True)
+        self.assertEqual(said["track"]["name"], "elevator")
+        self.assertEqual(self.hold.DEFAULT_TRACK, "elevator")
+        self.assertIn("talk over", said["track"]["what"])
+        self.assertEqual(said["track"]["length_s"], 90, "a loop that ends mid-phrase is worse than a beep")
+
+    def test_a_tone_is_available_for_a_line_where_music_reads_as_a_call_centre(self):
+        said = self.hold.decide("hold", seconds=20, said_it=True, track="tone")
+        self.assertTrue(said["ok"])
+        self.assertEqual(said["track"]["name"], "tone")
+
+    def test_a_track_nobody_plays_is_refused_by_name(self):
+        said = self.hold.decide("hold", seconds=20, said_it=True, track="dubstep")
+        self.assertFalse(said["ok"])
+        self.assertEqual(said["problems"][0]["tracks"], ["elevator", "silence", "tone"])
+
+    def test_a_silent_hold_is_refused_because_it_is_a_dropped_call_with_better_manners(self):
+        said = self.hold.decide("hold", seconds=20, said_it=True, track="silence")
+        self.assertFalse(said["ok"])
+        self.assertIn("dropped call", said["problems"][0]["why"])
+
+    def test_a_tool_call_and_a_transfer_play_no_music_at_all(self):
+        self.assertIsNone(self.hold.decide("tool", seconds=3)["track"])
+        self.assertIsNone(self.hold.decide("transfer")["track"])
+
     def test_a_transfer_rings_the_person_it_dials(self):
         said = self.hold.decide("transfer")
         self.assertTrue(said["ok"])

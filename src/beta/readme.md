@@ -17,8 +17,12 @@ as two people.
 
 a caller can hear silence for three different reasons and only one is their fault. a **tool call** is the agent
 working: the line stays open, nothing is added, and the agent is expected back inside six seconds. a **hold** is
-a decision the agent made out loud: it says "one moment, I am still with you", then a quiet loop plays, low
-enough to talk over, with a word every four seconds so the loop is not the only thing holding the call. a
+a decision the agent made out loud: it says "one moment, I am still with you", then elevator music plays, soft
+canned jazz looped low enough to talk over, with a word every four seconds so the music is a floor under the
+conversation rather than the only thing holding the call. elevator is the default because a caller on hold should
+hear something with a tune: a beep sounds like a fault, and silence sounds like a dropped call. `tone` and
+`silence` are the other two tracks, and a silent hold is refused outright, because a silent hold with nothing
+coming back is a dropped call with better manners. a
 **transfer** is a third person being dialled, and that has its own sound, a quiet ringback, which stops when the
 guest answers or the attempt fails.
 

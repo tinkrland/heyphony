@@ -13,6 +13,24 @@ MAX_HOLD_SECONDS = 45          # the ring policy's caller patience; past this th
 TOOL_PATIENCE_SECONDS = 6      # a tool call is expected back inside this, or it should have been a hold
 HOLD_TICK_SECONDS = 4          # how often a hold says it is still there, in words, not only in tone
 
+# the track that plays while a caller waits. elevator music is the default on purpose: a caller on hold should
+# hear something with a tune rather than a beep, and a tune is less alarming than the silence it replaces. it is
+# still quiet enough to talk over, and the agent still speaks every four seconds, so the music is a floor under
+# the conversation and never a substitute for it.
+DEFAULT_TRACK = "elevator"
+
+TRACKS = {
+    "elevator": {"what": "soft canned jazz, looped, mixed low enough to talk over",
+                 "why": "the default: a hold with a tune is a hold somebody meant, and a beep sounds like a fault",
+                 "length_s": 90},
+    "tone": {"what": "a single quiet tone repeating",
+             "why": "for a line where music reads as a call centre, or where the caller asked for none",
+             "length_s": 8},
+    "silence": {"what": "nothing at all",
+                "why": "only when the agent is coming straight back: a silent hold with no promise is a dropped call",
+                "length_s": 0},
+}
+
 SOUNDS = {
     "silence": {"what": "nothing added to the room",
                 "when": "the agent is inside a tool call, which is not a hold"},
@@ -29,11 +47,12 @@ REFUSES = {
     "music-first": "the first thing a caller hears is a voice, because a tone answers nothing",
     "hold-after-hangup": "nothing plays into a call that has ended",
     "hold-instead-of-an-answer": "a hold is a pause inside an answer, never the answer itself",
+    "hold-without-a-promise": "a silent hold with nothing coming back is a dropped call with better manners",
 }
 
 
-def decide(kind, seconds=0, said_it=False, first_turn=False, hung_up=False, env=None):
-    """what to play, and what to say first. kind is tool, hold or transfer."""
+def decide(kind, seconds=0, said_it=False, first_turn=False, hung_up=False, track=None, env=None):
+    """what to play, and what to say first. kind is tool, hold or transfer; track names the hold music."""
     problems = []
     kind = str(kind or "").strip().lower()
     try:
@@ -59,6 +78,12 @@ def decide(kind, seconds=0, said_it=False, first_turn=False, hung_up=False, env=
                          "seconds": seconds, "max": TOOL_PATIENCE_SECONDS,
                          "means": "say it out loud and take the hold sound, or the caller is listening to nothing"})
 
+    chosen = str(track or DEFAULT_TRACK).strip().lower()
+    if kind == "hold" and chosen not in TRACKS:
+        problems.append({"why": "one of the tracks this rail plays", "got": track,
+                         "tracks": sorted(TRACKS)})
+    if kind == "hold" and chosen == "silence":
+        problems.append({"why": REFUSES["hold-without-a-promise"], "got": track})
     sound = {"tool": "silence", "hold": "hold", "transfer": "ringback"}.get(kind, "silence")
     say_first = None
     if sound == "hold":
@@ -71,6 +96,7 @@ def decide(kind, seconds=0, said_it=False, first_turn=False, hung_up=False, env=
         "sound": sound,
         "says_first": say_first,
         "every_seconds": HOLD_TICK_SECONDS if sound == "hold" else None,
+        "track": ({"name": chosen, **TRACKS[chosen]} if sound == "hold" and chosen in TRACKS else None),
         "backs_off_at": MAX_HOLD_SECONDS if sound == "hold" else None,
         "problems": problems,
         "refuses": REFUSES,
