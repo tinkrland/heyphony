@@ -1878,7 +1878,7 @@ class TestTheSupportMatrixIsEvidenceNotVerdict(unittest.TestCase):
         plan = self.s.probe_plan("+15252627527")
         self.assertTrue(plan["ok"])
         self.assertEqual(plan["wired"], [], "a probe that claims to be wired must actually be wired")
-        self.assertEqual(len(plan["probes"]), 3)
+        self.assertEqual(len(plan["probes"]), 4, "rcs joined the list, and its probe costs nobody anything")
         self.assertIn("stranger's phone buzzes", " ".join(p["consequence"] for p in plan["probes"]))
         self.assertIn("undocumented", plan["why_not_run"])
         self.assertEqual(plan["gate"]["env"], "HEYPHONY_LOOKUP")
@@ -2843,6 +2843,41 @@ class TestAGroupIsTheThreadTheCarrierCarries(unittest.TestCase):
         self.assertIn("group adopt --thread", page)
 
 
+
+class TestRcsIsShownInTheAppNotAskedOfTheCarrier(unittest.TestCase):
+    """the owner's correction: google messages already tells you which chats are rcs, so rcs is a probe."""
+
+    def setUp(self):
+        from src.lookup import support
+        self.support = support
+
+    def test_rcs_carries_a_probe_because_a_client_can_see_it(self):
+        said = self.support.support("+14155552671")
+        rows = {row["service"]: row for row in said["services"]}
+        self.assertTrue(rows["rcs"].get("probe_needed"), "an app shows this, so the row is not a carrier question")
+        self.assertFalse(rows["sms"].get("probe_needed"), "plain sms is the floor and needs no probe")
+
+    def test_the_probe_names_the_app_and_says_reading_it_is_observation(self):
+        probe = self.support.SERVICES["rcs"]["probe"]
+        self.assertIn("messaging client", probe["what"])
+        self.assertIn("google messages", probe["consequence"])
+        self.assertIn("observation", probe["consequence"])
+        self.assertFalse(probe["wired"], "unwired until a client is read, and the row says so")
+
+    def test_the_matrix_boolean_is_still_the_carrier_capability(self):
+        mobile = self.support.support("+447700900123")
+        landline = self.support.support("+442071838750")
+        self.assertTrue(mobile["matrix"]["rcs"])
+        self.assertFalse(landline["matrix"]["rcs"])
+        self.assertEqual(mobile["matrix"]["rcs"], mobile["matrix"]["sms"],
+                         "the universal profile is issued with the text service, so the capability moves with it")
+
+    def test_an_unknown_line_still_says_why_it_is_unknown(self):
+        said = self.support.support("+14155552671")
+        row = [r for r in said["services"] if r["service"] == "rcs"][0]
+        self.assertEqual(row["verdict"], "unknown")
+        self.assertIn("messaging app", row["why"],
+                      "an unknown verdict still has to point at where the answer actually lives")
 
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])

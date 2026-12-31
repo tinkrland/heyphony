@@ -53,11 +53,16 @@ SERVICES = {
                                  "phone buzzes for a check nobody there asked for",
                   "wired": False}},
     "rcs": {
-        "verifies_by": ["nothing: rcs is the carrier's universal profile, issued with the text service"],
+        "verifies_by": ["the messaging app itself: google messages marks a conversation as rcs and says "
+                        "when it has fallen back to sms"],
         "needs_text": True,
         "why_seen": "rcs arrives where the plain text does, so it follows the same evidence the sms "
                     "row does and needs the same client on the other end",
-        "probe": None},
+        "probe": {"what": "the messaging client's own rcs state for one conversation",
+                  "consequence": "the phone already answers this and shows it: google messages puts an "
+                                 "rcs badge on the chat and announces a fallback to sms, so reading it "
+                                 "is observation rather than a probe against a stranger's handset",
+                  "wired": False}},
     "sms": {
         "verifies_by": ["nothing: plain sms is the carrier, not a service"],
         "needs_text": True,
@@ -75,6 +80,10 @@ def _verdict(service, line):
     row = SERVICES[service]
     rank = CLASS_RANK.get(line["type"], -1)
     if rank == -1:
+        if service == "rcs":
+            # the plan cannot say, but the app can, so the row points at where the answer actually lives
+            return UNKNOWN, ("the line type is unknown, so nothing follows about this service; the "
+                             "messaging app itself shows whether a chat with this number is rcs or sms")
         return UNKNOWN, "the line type is unknown, so nothing follows about this service"
     if rank == 0:
         return UNLIKELY, f"a {line['type']} cannot receive a code, and every one of these verifies by code"
@@ -197,7 +206,9 @@ def _ladder_why(name, line, holds):
                     "a handle cannot hold it")
         if holds is None:
             return ("rcs is issued by the carrier and the client rather than the plan, so it follows "
-                    "the same evidence the plain text does")
+                    "the same evidence the plain text does; whether this person's app answers over rcs "
+                    "is shown in the messaging app itself, which marks an rcs chat and says when it "
+                    "falls back to sms")
         if holds:
             return ("rcs rides the carrier messaging service the plain text does, so a line that "
                     "carries a text carries rcs in practice once the carrier and the client both "

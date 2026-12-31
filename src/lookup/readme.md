@@ -145,6 +145,12 @@ adding a new source: RCS is the carrier's universal profile, issued with the pla
 line that carries a text carries RCS in practice once the carrier and the client both support it, and a
 line with no messaging service has no universal profile to answer on. That is why a mobile reads
 `rcs: true`, a toll-free or a landline reads `rcs: false`, and the ladder on a mobile stops at RCS
+
+the per-person half of rcs is not a carrier question and the row says so now: the messaging app already
+answers it. google messages marks a conversation as RCS and announces when it has fallen back to SMS, so
+`rcs` carries `probe_needed` like imessage, signal and whatsapp do, with the client's own state as the probe
+rather than a request against a stranger's handset. what stays a capability is the matrix boolean: a line
+whose class cannot hold the text cannot hold the universal profile either.
 instead of shrugging at the iMessage question.
 
 ### an address holds iMessage whatever the address is
