@@ -29,6 +29,7 @@ this repo is one package and several lines of work beside it. `main` is the numb
 | `meetings` | joining the room where the humans are: three platforms, the zoom join token, the audio rail, built and not yet verified by a room | no |
 | `setup` | where the machine holding the number lives, as three modes | no |
 | `new` | forwarding, and why a call handoff is not a text handoff | no |
+| `beta` | two behaviours on a live call that no suite can settle: a hold that is a hold rather than the silence of a tool call, with the owner's own elevator track, and a handoff where a person answers first; imported by nothing, `honest.verified` false | no |
 
 the last column is read from git and not typed: `tests/selftest.py` recomputes it for every branch the repo has, so a branch that gets merged in without this page changing fails the suite.
 
