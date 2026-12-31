@@ -181,7 +181,7 @@ if __name__ == "__main__":
 def plan(to, message, wait=DEFAULT_WAIT, env=None):
     """everything a person needs to decide before a stranger's phone rings."""
     env = env or os.environ
-    from src.manage.outgoing import send as outbox
+    from src.manage.outgoing import caller_id, send as outbox
     problems = []
     if not outbox.one_recipient(to):
         problems.append({"why": "one recipient: a single e164 number, never a list or a loop",
@@ -207,6 +207,7 @@ def plan(to, message, wait=DEFAULT_WAIT, env=None):
         "chars": len(str(message or "")),
         "greeting": said_greeting,
         "voice": {"id": voice(env)["id"], "source": voice(env)["source"]},
+        "caller_id": caller_id.plan(to, env),
         "spoken_seconds": seconds,
         "wait_after_answer": int(wait),
         "gate": {"env": GATE, "value": GATE_OPEN, "open": gate(env)},
@@ -262,6 +263,7 @@ def leave(to, message, wait=DEFAULT_WAIT, allow=False, env=None, opener=None):
 
 def dial_request(env, to, room):
     """livekit's documented sip dial, as a request rather than a library call."""
+    from src.manage.outgoing import caller_id
     url = (env.get(ENV["url"]) or "").rstrip("/")
     if url.startswith("wss://"):
         url = "https://" + url[len("wss://"):]
@@ -272,9 +274,9 @@ def dial_request(env, to, room):
         "url": url + "/twirp/livekit.SIP/CreateSIPParticipant",
         "headers": {"content-type": "application/json",
                     "authorization": "Bearer <jwt signed with " + ENV["secret"] + ">"},
-        "body": {"sip_trunk_id": env.get(ENV["trunk"]), "sip_call_to": to, "room_name": room,
-                 "participant_identity": "heyphony-voicemail", "participant_name": "voicemail",
-                 "wait_until_answered": True},
+        "body": caller_id.apply({"sip_trunk_id": env.get(ENV["trunk"]), "sip_call_to": to,
+                                 "room_name": room, "participant_identity": "heyphony-voicemail",
+                                 "participant_name": "voicemail", "wait_until_answered": True}, env),
     }
 
 

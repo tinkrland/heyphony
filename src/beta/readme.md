@@ -20,7 +20,13 @@ working: the line stays open, nothing is added, and the agent is expected back i
 a decision the agent made out loud: it says "one moment, I am still with you", then elevator music plays, soft
 canned jazz looped low enough to talk over, with a word every four seconds so the music is a floor under the
 conversation rather than the only thing holding the call. elevator is the default because a caller on hold should
-hear something with a tune: a beep sounds like a fault, and silence sounds like a dropped call. `tone` and
+hear something with a tune: a beep sounds like a fault, and silence sounds like a dropped call. the track is a file now, `src/beta/audio/elevator.mp3`: the owner's own copy, re-encoded to 96k mono
+because a hold is mixed under a voice, 188.92 seconds long, with a 600ms fade in and a 400ms fade out so a hold
+ends on purpose instead of cutting mid-phrase. `hold.track_file()` reports the path and whether it is really
+there, because a plan pointing at a missing file is a silent hold with extra steps. one thing to fix before this
+ships: no licence file came with the track, and the provenance says so rather than implying it.
+
+`tone` and
 `silence` are the other two tracks, and a silent hold is refused outright, because a silent hold with nothing
 coming back is a dropped call with better manners. a
 **transfer** is a third person being dialled, and that has its own sound, a quiet ringback, which stops when the
@@ -52,3 +58,19 @@ connect them, offers to take a message, and does not redial unless asked.
 no call. the hold sound has not played into a room, the delay has not rung a line, and nothing here detects who
 picked up a phone. the audio path belongs to the client that holds the call, so the sound is a plan until that
 client exists and a person has heard it. `honest.verified` is false in both modules and stays false until then.
+
+## caller id: a number the trunk may present, a name the carrier owns
+
+three things get called caller id and only one is ours to set. the **number** is asked for by the sip invite and
+allowed by the trunk, which is livekit's `sip_number` on `CreateSIPParticipantRequest` (field 15, read off their
+protocol protobuf on 2026-12-31), and a carrier substitutes the trunk's own number for one the account does not
+own, which is why `caller_id.plan()` refuses to present the number being dialled rather than letting a forged
+invite out. the **name** beside it is CNAM, registered with the carrier: there is no field here for it because
+there is no field to set. the **identity** is not the caller id at all, and inkbox says it plainly for their own
+rail: a callback reaches the number's owner, not the agent, and the agent's texts still come from its own number.
+
+their `default_caller_id` is the shape worth copying and it is why ours is conservative: a number the
+organization has already verified, null meaning the line's own number, a per-call override, and a `422
+caller_id_not_verified` when it is not yours. `HEYPHONY_CALLER_ID` is the per-call override here and
+`HEYPHONY_NUMBER` is the line; with neither set the plan says the trunk decides, which is honest rather than
+invented.

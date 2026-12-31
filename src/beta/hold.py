@@ -9,6 +9,8 @@ and the fix is not to make it prettier. it is to keep the three apart, and to re
 become the caller's waiting.
 """
 
+import pathlib
+
 MAX_HOLD_SECONDS = 45          # the ring policy's caller patience; past this the agent owes them a sentence
 TOOL_PATIENCE_SECONDS = 6      # a tool call is expected back inside this, or it should have been a hold
 HOLD_TICK_SECONDS = 4          # how often a hold says it is still there, in words, not only in tone
@@ -18,11 +20,20 @@ HOLD_TICK_SECONDS = 4          # how often a hold says it is still there, in wor
 # still quiet enough to talk over, and the agent still speaks every four seconds, so the music is a floor under
 # the conversation and never a substitute for it.
 DEFAULT_TRACK = "elevator"
+AUDIO_DIR = pathlib.Path(__file__).resolve().parent / "audio"
 
 TRACKS = {
     "elevator": {"what": "soft canned jazz, looped, mixed low enough to talk over",
                  "why": "the default: a hold with a tune is a hold somebody meant, and a beep sounds like a fault",
-                 "length_s": 90},
+                 "file": "audio/elevator.mp3",
+                 "length_s": 188.92,
+                 "fade_in_ms": 600, "fade_out_ms": 400,
+                 "loop": "from the top, and the fade out is what ends it, so a hold never cuts mid-phrase",
+                 "provenance": ("supplied by the owner on 2026-12-31 as viacheslavstarostin-elevator-"
+                                "elevator-music-647794.mp3, re-encoded to 96k mono because a hold is mixed "
+                                "under a voice; no licence file came with it, which is the one thing to fix "
+                                "before this ships"),
+                 "bitrate": 96},
     "tone": {"what": "a single quiet tone repeating",
              "why": "for a line where music reads as a call centre, or where the caller asked for none",
              "length_s": 8},
@@ -49,6 +60,16 @@ REFUSES = {
     "hold-instead-of-an-answer": "a hold is a pause inside an answer, never the answer itself",
     "hold-without-a-promise": "a silent hold with nothing coming back is a dropped call with better manners",
 }
+
+
+def track_file(name):
+    """the track as the player needs it: a path on disk, and whether that path is really there."""
+    row = dict(TRACKS[name])
+    rel = row.get("file")
+    if rel:
+        row["path"] = str(AUDIO_DIR / pathlib.Path(rel).name)
+        row["present"] = pathlib.Path(row["path"]).is_file()
+    return row
 
 
 def decide(kind, seconds=0, said_it=False, first_turn=False, hung_up=False, track=None, env=None):
@@ -96,7 +117,7 @@ def decide(kind, seconds=0, said_it=False, first_turn=False, hung_up=False, trac
         "sound": sound,
         "says_first": say_first,
         "every_seconds": HOLD_TICK_SECONDS if sound == "hold" else None,
-        "track": ({"name": chosen, **TRACKS[chosen]} if sound == "hold" and chosen in TRACKS else None),
+        "track": ({"name": chosen, **track_file(chosen)} if sound == "hold" and chosen in TRACKS else None),
         "backs_off_at": MAX_HOLD_SECONDS if sound == "hold" else None,
         "problems": problems,
         "refuses": REFUSES,

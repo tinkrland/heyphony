@@ -6278,7 +6278,8 @@ class TestTheHoldIsNotTheThinking(unittest.TestCase):
         self.assertEqual(said["track"]["name"], "elevator")
         self.assertEqual(self.hold.DEFAULT_TRACK, "elevator")
         self.assertIn("talk over", said["track"]["what"])
-        self.assertEqual(said["track"]["length_s"], 90, "a loop that ends mid-phrase is worse than a beep")
+        self.assertGreater(said["track"]["length_s"], 120, "a hold loop of seconds repeats itself in a minute")
+        self.assertTrue(said["track"]["present"], "the plan points at a file that exists")
 
     def test_a_tone_is_available_for_a_line_where_music_reads_as_a_call_centre(self):
         said = self.hold.decide("hold", seconds=20, said_it=True, track="tone")
@@ -6377,7 +6378,7 @@ class TestBetaIsIsolated(unittest.TestCase):
 
     def test_beta_imports_only_the_standard_library_and_itself(self):
         import ast
-        allowed = {"json", "os", "time", "src"}
+        allowed = {"json", "os", "pathlib", "time", "src"}
         for path in (ROOT / "src" / "beta").rglob("*.py"):
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
@@ -6396,6 +6397,99 @@ class TestBetaIsIsolated(unittest.TestCase):
                      handoff.person_first(5), handoff.handoff("+15551234567")):
             self.assertFalse(said["honest"]["verified"], "a plan is not a call")
             self.assertTrue(said["refuses"], "each one names what it will not do")
+
+class TestTheHoldPlaysTheTrackTheOwnerSent(unittest.TestCase):
+    """the track stopped being a description: it is a file, with a length, and a fade that ends it."""
+
+    def setUp(self):
+        from src.beta import hold
+        self.hold = hold
+
+    def test_the_elevator_track_is_a_real_file_where_the_plan_says_it_is(self):
+        said = self.hold.decide("hold", seconds=20, said_it=True)["track"]
+        path = pathlib.Path(said["path"])
+        self.assertTrue(path.is_file(), f"{path} is not on disk")
+        head = path.read_bytes()[:3]
+        self.assertIn(head, (b"ID3", b"\xff\xfb\xff", b"\xff\xf3\x44", b"\xff\xfb\x90"),
+                      "the player will not open something that is not an mp3")
+        self.assertGreater(path.stat().st_size, 200_000, "a hold track is not a blip")
+
+    def test_the_length_is_the_length_of_the_file_not_a_guess(self):
+        said = self.hold.decide("hold", seconds=20, said_it=True)["track"]
+        size = pathlib.Path(said["path"]).stat().st_size
+        measured = size * 8 / (said["bitrate"] * 1000)
+        self.assertAlmostEqual(measured, said["length_s"], delta=said["length_s"] * 0.03,
+                               msg="a loop point computed from a guessed length clicks")
+
+    def test_the_track_fades_out_instead_of_stopping(self):
+        said = self.hold.decide("hold", seconds=20, said_it=True)["track"]
+        self.assertGreater(said["fade_out_ms"], 0)
+        self.assertIn("never cuts mid-phrase", said["loop"])
+
+    def test_the_track_carries_where_it_came_from_and_what_is_missing(self):
+        said = self.hold.decide("hold", seconds=20, said_it=True)["track"]
+        self.assertIn("viacheslavstarostin", said["provenance"])
+        self.assertIn("licence", said["provenance"], "a stock track without a licence is a problem to name")
+
+    def test_a_plan_pointing_at_a_missing_file_says_so(self):
+        """the file is there today, so present has to be checked where it is not, or the flag proves nothing."""
+        import tempfile
+        real = self.hold.AUDIO_DIR
+        try:
+            self.hold.AUDIO_DIR = pathlib.Path(tempfile.mkdtemp())
+            said = self.hold.decide("hold", seconds=20, said_it=True)["track"]
+        finally:
+            self.hold.AUDIO_DIR = real
+        self.assertFalse(said["present"], "a hold that points at nothing is a silent hold with extra steps")
+
+    def test_a_tool_call_still_carries_no_track_at_all(self):
+        self.assertIsNone(self.hold.decide("tool", seconds=3)["track"])
+
+
+class TestTheCallerIdIsTheLinesNotTheAgents(unittest.TestCase):
+    """what the far end sees: a number the trunk may present, a name the carrier owns, and a callback to a person."""
+
+    def setUp(self):
+        from src.manage.outgoing import caller_id
+        self.cid = caller_id
+
+    def test_the_line_presents_its_own_number_when_nothing_overrides_it(self):
+        said = self.cid.presented({"HEYPHONY_NUMBER": "+15550001111"})
+        self.assertEqual(said["number"], "+15550001111")
+        self.assertEqual(said["source"], "line")
+        self.assertEqual(said["field"], "sip_number", "livekit's field, from CreateSIPParticipantRequest")
+
+    def test_a_named_number_overrides_the_line_and_reaches_the_dial_body(self):
+        env = {"HEYPHONY_NUMBER": "+15550001111", "HEYPHONY_CALLER_ID": "+15550002222"}
+        self.assertEqual(self.cid.presented(env)["source"], "set")
+        body = self.cid.apply({"sip_call_to": "+15553334444"}, env)
+        self.assertEqual(body["sip_number"], "+15550002222")
+        bare = self.cid.apply({"sip_call_to": "+15553334444"}, {})
+        self.assertNotIn("sip_number", bare, "an unnamed number is the trunk's business, not a blank field")
+
+    def test_the_name_is_never_set_here_because_it_is_cnam(self):
+        said = self.cid.plan("+15553334444", {"HEYPHONY_NUMBER": "+15550001111"})
+        self.assertIsNone(said["display_name"])
+        self.assertIn("CNAM", said["name_why"])
+
+    def test_presenting_the_number_you_are_dialling_is_refused(self):
+        said = self.cid.plan("+15550001111", {"HEYPHONY_CALLER_ID": "+15550001111"})
+        self.assertFalse(said["ok"])
+        self.assertIn("forged invite", said["problems"][0]["why"])
+
+    def test_a_callback_reaches_a_person_and_the_plan_says_so(self):
+        said = self.cid.plan("+15553334444", {"HEYPHONY_NUMBER": "+15550001111"})
+        self.assertIn("not the agent", said["callback_reaches"])
+        self.assertFalse(said["honest"]["verified"], "no call has presented a number from here")
+
+    def test_the_voicemail_plan_reports_the_number_it_would_present(self):
+        from src.manage.outgoing import voicemail
+        env = {"HEYPHONY_NUMBER": "+15550001111", "LIVEKIT_URL": "https://lk.example", "LIVEKIT_API_KEY": "k",
+               "LIVEKIT_API_SECRET": "s", "LIVEKIT_SIP_TRUNK": "ST_x", "HEYPHONY_CALL": "allowed"}
+        said = voicemail.plan("+15553334444", "hi", env=env)
+        self.assertEqual(said["caller_id"]["presents"], "+15550001111")
+        request = voicemail.dial_request(env, "+15553334444", said["room"])
+        self.assertEqual(request["body"]["sip_number"], "+15550001111")
 
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
