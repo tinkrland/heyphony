@@ -4789,5 +4789,91 @@ class TestWhatIsDockedIsNamedRatherThanForgotten(unittest.TestCase):
         self.assertIn("chat rather than a phone or a call", self.page)
 
 
+class TestAContactCardIsAMessageAboutSomebody(unittest.TestCase):
+    """whatsapp sends a card, not a paragraph of somebody's details, and the card's rules are the person's."""
+
+    def setUp(self):
+        from comms import media, mouth
+        self.mouth = mouth
+        self.media = media
+        self.env = {"WAHA_URL": "https://waha.example", "WAHA_SESSION": "default"}
+
+    def test_a_card_is_a_vcard_with_the_waid_that_gives_it_a_message_button(self):
+        said = self.mouth.vcard({"name": "Ada Lovelace", "phones": ["+1 (555) 000-0001"],
+                                 "emails": ["ada@example.com"], "org": "Analytical"})
+        self.assertTrue(said["ok"])
+        card = said["vcard"]
+        self.assertTrue(card.startswith("BEGIN:VCARD\r\nVERSION:3.0"), "the format is not optional")
+        self.assertIn("FN:Ada Lovelace", card)
+        self.assertIn("TEL;type=CELL;type=VOICE;waid=15550000001:+1 (555) 000-0001", card,
+                      "waha's own example carries waid=<digits>, and without it the card only offers a call")
+        self.assertIn("EMAIL;type=INTERNET:ada@example.com", card)
+        self.assertIn("ORG:Analytical", card)
+        self.assertTrue(card.endswith("END:VCARD"))
+        self.assertIn("\r\n", card, "crlf, because that is what every client parses")
+
+    def test_a_name_with_a_line_break_is_refused_because_it_can_forge_a_second_card(self):
+        said = self.mouth.vcard({"name": "Ada\nEND:VCARD\r\nBEGIN:VCARD\r\nFN:Mallory",
+                                 "phone": "+15550000001"})
+        self.assertFalse(said["ok"])
+        self.assertIn("forge", said["why"])
+
+    def test_a_comma_or_semicolon_in_a_name_is_escaped_not_dropped(self):
+        said = self.mouth.vcard({"name": "Lovelace, Ada; Countess", "phone": "+15550000001"})
+        self.assertTrue(said["ok"])
+        self.assertIn("FN:Lovelace\\, Ada\\; Countess", said["vcard"])
+
+    def test_a_card_with_no_way_to_reach_them_is_refused(self):
+        said = self.mouth.vcard({"name": "Ada"})
+        self.assertFalse(said["ok"])
+        self.assertIn("nobody can reach", said["why"])
+
+    def test_the_request_is_wahas_own_send_contact_vcard(self):
+        said = self.mouth.share_contact("whatsapp", "15550000001@c.us",
+                                        {"name": "Ada", "phone": "+15550000001"}, env=self.env)
+        self.assertTrue(said["sendable"])
+        self.assertEqual(said["method"], "POST")
+        self.assertEqual(said["url"], "https://waha.example/api/sendContactVcard")
+        self.assertEqual(said["body"]["chatId"], "15550000001@c.us")
+        self.assertEqual(said["body"]["session"], "default")
+        self.assertIn("BEGIN:VCARD", said["body"]["contacts"][0]["vcard"])
+        self.assertIn("not this line's", said["means"], "the card is about somebody else, and it says so")
+
+    def test_a_reply_to_rides_along_and_so_does_the_session_key(self):
+        env = dict(self.env, WAHA_API_KEY="k")
+        said = self.mouth.share_contact("whatsapp", "15550000001@c.us", {"name": "Ada", "phone": "+15550000001"},
+                                        env=env, reply_to="ABCD1234")
+        self.assertEqual(said["body"]["reply_to"], "ABCD1234")
+        self.assertEqual(said["headers"]["X-Api-Key"], "k")
+
+    def test_every_other_lane_is_refused_and_says_which_ones_were_read(self):
+        said = self.mouth.share_contact("telegram", "12345", {"name": "Ada", "phone": "+15550000001"},
+                                        env=self.env)
+        self.assertFalse(said["sendable"])
+        self.assertIn("no contact-card api was read for telegram", said["why"])
+
+    def test_the_mouth_refuses_without_a_session_url_or_a_chat(self):
+        self.assertFalse(self.mouth.share_contact("whatsapp", "x@c.us", {"name": "Ada", "phone": "+1"},
+                                                  env={})["sendable"])
+        self.assertFalse(self.mouth.share_contact("whatsapp", "", {"name": "Ada", "phone": "+1"},
+                                                  env=self.env)["sendable"])
+
+    def test_a_contact_part_can_arrive_inline_and_a_location_needs_both_coordinates(self):
+        inline = self.media.part("contact", vcard="BEGIN:VCARD\r\nEND:VCARD")
+        self.assertEqual(inline["kind"], "contact")
+        self.assertIn("BEGIN:VCARD", inline["vcard"])
+        self.assertEqual(self.media.kind_for(mime="text/vcard"), "contact")
+        self.assertEqual(self.media.kind_for(name="ada.vcf"), "contact")
+        place = self.media.part("location", lat=51.5, lon=-0.12, name="the office")
+        self.assertEqual((place["lat"], place["lon"]), (51.5, -0.12))
+        with self.assertRaises(ValueError):
+            self.media.part("location", lat=51.5, name="the office")
+        self.assertEqual(self.media.describe({"media": [place]}), "1 location")
+
+    def test_a_thumbnail_rides_on_any_part_because_the_full_one_may_need_a_token(self):
+        said = self.media.part("photo", url="https://cdn.example/a.jpg", thumb="https://cdn.example/a-thumb.jpg")
+        self.assertEqual(said["thumb"], "https://cdn.example/a-thumb.jpg")
+        self.assertEqual(set(self.media.KEYS), set(said), "every key present, so no reader asks whether it exists")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

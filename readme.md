@@ -262,6 +262,37 @@ downloaded the file, and a mimetype with a null url when `MEDIA_DOWNLOAD` is off
 report as one, so the part keeps the message id and says what would fetch it, and a voice note is read from the
 mime rather than a filename whatsapp does not send.
 
+### a card is a message about somebody else
+
+a person's number belongs in a card, not in a paragraph, and until now there was no card: the mouth could send a
+text, a picture, a file, a voice note and a reaction, and a contact was something you typed out and hoped nobody
+needed to tap.
+
+`mouth.share_contact(lane, to, contact)` builds one vCard 3.0 and wraps it in the request the carrier wants. Only
+WhatsApp is wired, for the reason every refusal in this module gives: `POST /api/sendContactVcard` is the endpoint
+whose shape was read off WAHA's own `chatting.dto.ts`, and the rest of the lanes have no contact API this tree has
+opened. Photon's `SendContact` would be the second route and is deliberately not wired, because it is a different
+transport and this module builds one request at a time.
+
+the card carries `FN`, an optional `ORG`, one `TEL` per number and one `EMAIL` per address. a tel line is
+`TEL;type=CELL;type=VOICE;waid=<digits>:<number as typed>`, which is WAHA's own example and not decoration: the
+`waid` is what gives the recipient a *message* button instead of only a call button. lines are joined with CRLF
+because that is what the format says and what every client parses.
+
+two things are refused rather than cleaned up. a **name with a line break**, because a newline ends the property
+and can forge a second card inside the first one, and no legitimate name arrives with one. a **card with no number
+and no address**, because that is a name nobody can reach. a comma or a semicolon inside a name is escaped rather
+than dropped, with the backslash escaped first so the comma does not get its backslash doubled.
+
+what the card is not: this line's number. `share_contact` says so in its `means`, because the number inside the
+card is the other person's, and what the recipient saves is their own copy of that person.
+
+the same change taught the envelope two more kinds. `media.KINDS` gains `contact` and `location`, `KEYS` gains
+`lat`, `lon`, `thumb` and `vcard`, and a location part is refused unless it carries both coordinates. a contact can
+arrive inline as a vCard string rather than behind a url, because that is how Photon hands one back. a thumbnail
+rides on any part, because the full picture may sit behind a token the agent does not have, and a small version
+somebody else already made is worth keeping.
+
 ## the card, so nobody pastes a chat again
 
 the reason this branch exists for a human and not only for a process: the same person writes on five carriers under five handles, and an agent that treats those as five strangers is an agent you have to brief five times.

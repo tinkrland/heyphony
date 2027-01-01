@@ -14,8 +14,11 @@ seven megabytes of base64 nobody opens.
 """
 import hashlib
 
-KINDS = ("photo", "video", "voice", "audio", "file", "sticker")
-KEYS = ("kind", "url", "mime", "name", "bytes", "id", "auth")
+KINDS = ("photo", "video", "voice", "audio", "file", "sticker", "contact", "location")
+# lat/lon are a location's only way to be read, a vcard can arrive inline rather than behind a url, and a
+# thumb is the small version a carrier already made (photon hands back thumbnail_local_path and an xmpp
+# thumbnail), which is worth keeping because the full picture may need a token the agent does not have.
+KEYS = ("kind", "url", "mime", "name", "bytes", "id", "auth", "lat", "lon", "thumb", "vcard")
 CAP = 10
 
 REFUSED = {
@@ -63,11 +66,22 @@ def fetchable(url, who="the carrier"):
     return True, "ok"
 
 
-def part(kind, url=None, mime=None, name=None, size=None, id=None, auth=None):
+def part(kind, url=None, mime=None, name=None, size=None, id=None, auth=None,
+         lat=None, lon=None, thumb=None, vcard=None):
     """one part, all keys present, so a reader never has to ask whether a field exists."""
     said = str(kind or "").strip().lower()
     if said not in KINDS:
         raise ValueError(f"{said or 'no kind'} is not a part kind: {', '.join(KINDS)}")
+    if said == "location":
+        if lat in (None, "") or lon in (None, ""):
+            raise ValueError("a location with no latitude and longitude is a place nobody named: send both")
+        return {"kind": said, "url": url or None, "mime": mime or None, "name": name or None,
+                "bytes": None, "id": str(id) if id not in (None, "") else None, "auth": auth or None,
+                "lat": float(lat), "lon": float(lon), "thumb": thumb or None, "vcard": None}
+    if said == "contact" and vcard and not (url or id or name):
+        return {"kind": said, "url": None, "mime": mime or "text/vcard", "name": name or None,
+                "bytes": None, "id": None, "auth": auth or None,
+                "lat": None, "lon": None, "thumb": thumb or None, "vcard": str(vcard)}
     if not (url or id or name):
         raise ValueError("a part with no url, id or name is a kind and nothing else: say where it can be read")
     try:
@@ -75,7 +89,8 @@ def part(kind, url=None, mime=None, name=None, size=None, id=None, auth=None):
     except (TypeError, ValueError):
         count = None
     return {"kind": said, "url": url or None, "mime": mime or None, "name": name or None,
-            "bytes": count, "id": str(id) if id not in (None, "") else None, "auth": auth or None}
+            "bytes": count, "id": str(id) if id not in (None, "") else None, "auth": auth or None,
+            "lat": None, "lon": None, "thumb": thumb or None, "vcard": None}
 
 
 def parts(items):
@@ -94,6 +109,8 @@ def kind_for(mime=None, name=None, said=None):
     if said in KINDS:
         return said
     said = str(mime or "").lower()
+    if said in ("text/vcard", "text/x-vcard") or (name or "").lower().endswith(".vcf"):
+        return "contact"
     if said.startswith("image/"):
         return "photo"
     if said.startswith("video/"):

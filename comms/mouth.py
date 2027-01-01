@@ -239,6 +239,88 @@ def react(lane, to, message_id, emoji, env=None):
             "means": "an empty emoji takes the reaction off again, which is the same call"}
 
 
+# a vcard is a text file with rules, and the rules matter because the fields are the person's: a comma, a
+# semicolon or a line break in a name ends the property and starts another, so a name carrying a newline can
+# forge a second card. that is why the escaping is here rather than left to whoever writes the caller.
+VCARD_ESCAPE = (("\\", "\\\\"), (",", "\\,"), (";", "\\;"))
+
+
+def vcard(contact):
+    """one person as a vcard 3.0, from the fields the card actually holds, or the reason it cannot be built."""
+    held = contact if isinstance(contact, dict) else {}
+    name = str(held.get("name") or held.get("full_name") or held.get("fullName") or "").strip()
+    if not name:
+        return {"ok": False, "why": "a contact card with no name is a number with a save button"}
+    if "\n" in name or "\r" in name:
+        return {"ok": False,
+                "why": ("a name carrying a line break ends the property and can forge a second card, so it is "
+                        "refused rather than escaped: nothing legitimate arrives with a newline in a name")}
+    phones = [str(p).strip() for p in (held.get("phones") or ([held["phone"]] if held.get("phone") else []))]
+    emails = [str(e).strip() for e in (held.get("emails") or ([held["email"]] if held.get("email") else []))]
+    phones = [p for p in phones if p]
+    emails = [e for e in emails if e]
+    if not phones and not emails:
+        return {"ok": False, "why": "a card with no number and no address is a name nobody can reach"}
+    org = str(held.get("org") or held.get("organization") or "").strip()
+    lines = ["BEGIN:VCARD", "VERSION:3.0", f"FN:{_escape(name)}"]
+    if org:
+        lines.append(f"ORG:{_escape(org)}")
+    for number in phones:
+        digits = "".join(ch for ch in number if ch.isdigit())
+        # waha's own example carries waid=<digits>:<number as typed>, and the waid is what makes the card
+        # offer "message" instead of only "call"
+        lines.append(f"TEL;type=CELL;type=VOICE;waid={digits}:{_escape(number)}" if digits
+                     else f"TEL;type=VOICE:{_escape(number)}")
+    for address in emails:
+        lines.append(f"EMAIL;type=INTERNET:{_escape(address)}")
+    lines.append("END:VCARD")
+    return {"ok": True, "vcard": "\r\n".join(lines), "lines": len(lines),
+            "means": ("crlf, because that is what the format says and what every client parses; the waid on a "
+                      "tel line is what gives the recipient a message button rather than only a call button")}
+
+
+def _escape(value):
+    """backslash first, or escaping the comma doubles the backslash it just added."""
+    out = str(value or "")
+    for bad, good in VCARD_ESCAPE:
+        out = out.replace(bad, good)
+    return out
+
+
+def share_contact(lane, to, contact, env=None, reply_to=None):
+    """a card is a message about somebody else: it goes out as a card, not as their details in a paragraph.
+
+    only whatsapp is here, because only whatsapp's api was read: POST /api/sendContactVcard takes the chat and
+    a list of contacts, each either a vcard string or the fields to build one from, read off waha's own
+    chatting.dto.ts rather than guessed. photon's SendContact would be the second route and is not wired,
+    because that is a different transport and this module builds one request at a time.
+    """
+    env = env if env is not None else os.environ
+    lane = str(lane or "").strip().lower()
+    if lane != "whatsapp":
+        return {"sendable": False, "lane": lane,
+                "why": f"no contact-card api was read for {lane}, and this tree does not invent endpoints"}
+    base = str(env.get("WAHA_URL") or "").rstrip("/")
+    if not base:
+        return {"sendable": False, "lane": lane, "why": "WAHA_URL unset: the mouth needs the session's own base url"}
+    if not str(to or "").strip():
+        return {"sendable": False, "lane": lane, "why": "a card needs a chat to arrive in, and none was given"}
+    built = vcard(contact)
+    if not built["ok"]:
+        return {"sendable": False, "lane": lane, "why": built["why"]}
+    headers = {"Content-Type": "application/json"}
+    if env.get("WAHA_API_KEY"):
+        headers["X-Api-Key"] = env["WAHA_API_KEY"]
+    body = {"session": env.get("WAHA_SESSION") or "default", "chatId": to,
+            "contacts": [{"vcard": built["vcard"]}]}
+    if reply_to:
+        body["reply_to"] = reply_to
+    return {"sendable": True, "lane": lane, "transport": "http", "method": "POST",
+            "url": f"{base}/api/sendContactVcard", "headers": headers, "body": body,
+            "means": ("the card is about somebody else: the number inside it is theirs, not this line's, and "
+                      "what the recipient saves is their copy of that person")}
+
+
 def plan(lane, to=None, text="", env=None, token=None, subject="", addressed=False, image=None, alt=None,
          images=None, reply_to=None, thread=None):
     """the request this lane would make, or the reason it will not. never sends.
