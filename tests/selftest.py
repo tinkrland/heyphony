@@ -4870,6 +4870,43 @@ class TestAContactCardIsAMessageAboutSomebody(unittest.TestCase):
             self.media.part("location", lat=51.5, name="the office")
         self.assertEqual(self.media.describe({"media": [place]}), "1 location")
 
+    def test_a_pin_is_wahas_send_location_with_a_title_it_cannot_omit(self):
+        said = self.mouth.share_location("whatsapp", "15550000001@c.us", 51.5074, -0.1278, "the office",
+                                         env=self.env)
+        self.assertTrue(said["sendable"])
+        self.assertEqual(said["url"], "https://waha.example/api/sendLocation")
+        self.assertEqual(said["body"]["latitude"], 51.5074)
+        self.assertEqual(said["body"]["longitude"], -0.1278)
+        self.assertEqual(said["body"]["title"], "the office")
+        self.assertIn("not a device's position", said["means"])
+
+    def test_zero_is_a_coordinate_and_not_a_missing_one(self):
+        """null island: a falsy check would refuse the one place where both numbers are zero."""
+        said = self.mouth.share_location("whatsapp", "x@c.us", 0, 0, "null island", env=self.env)
+        self.assertTrue(said["sendable"])
+        self.assertEqual((said["body"]["latitude"], said["body"]["longitude"]), (0.0, 0.0))
+
+    def test_a_pin_outside_the_globe_a_pin_with_no_title_and_a_pin_that_is_not_numbers_are_refused(self):
+        outside = self.mouth.share_location("whatsapp", "x@c.us", 91, 0, "nowhere", env=self.env)
+        self.assertFalse(outside["sendable"])
+        self.assertIn("outside the globe", outside["why"])
+        nameless = self.mouth.share_location("whatsapp", "x@c.us", 51.5, -0.12, "  ", env=self.env)
+        self.assertFalse(nameless["sendable"])
+        self.assertIn("no optional title", nameless["why"])
+        words = self.mouth.share_location("whatsapp", "x@c.us", "north", -0.12, "somewhere", env=self.env)
+        self.assertFalse(words["sendable"])
+        self.assertIn("not a number", words["why"])
+
+    def test_a_pin_needs_a_chat_and_a_session_url_before_it_needs_coordinates(self):
+        self.assertIn("needs a chat", self.mouth.share_location("whatsapp", "", 51.5, -0.12, "x", env=self.env)["why"])
+        self.assertIn("WAHA_URL unset",
+                      self.mouth.share_location("whatsapp", "x@c.us", 51.5, -0.12, "x", env={})["why"])
+
+    def test_another_lane_has_no_pin_to_send(self):
+        said = self.mouth.share_location("signal", "+15550000001", 51.5, -0.12, "the office", env=self.env)
+        self.assertFalse(said["sendable"])
+        self.assertIn("no location api was read for signal", said["why"])
+
     def test_a_thumbnail_rides_on_any_part_because_the_full_one_may_need_a_token(self):
         said = self.media.part("photo", url="https://cdn.example/a.jpg", thumb="https://cdn.example/a-thumb.jpg")
         self.assertEqual(said["thumb"], "https://cdn.example/a-thumb.jpg")

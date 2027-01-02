@@ -321,6 +321,53 @@ def share_contact(lane, to, contact, env=None, reply_to=None):
                       "what the recipient saves is their copy of that person")}
 
 
+def share_location(lane, to, latitude, longitude, title, env=None, reply_to=None):
+    """a pin is a message about a place, and the coordinates are the message.
+
+    only whatsapp is here, because only whatsapp's api was read: POST /api/sendLocation takes the chat, a
+    latitude, a longitude and a title, and the title is not optional in WAHA's own dto, which is why this
+    refuses a pin without one instead of sending a nameless dot on a map.
+
+    nothing here reads a device's position. a location sent from this module is one somebody typed, which is
+    the difference between "here is the shop" and "here is the phone".
+    """
+    env = env if env is not None else os.environ
+    lane = str(lane or "").strip().lower()
+    if lane != "whatsapp":
+        return {"sendable": False, "lane": lane,
+                "why": f"no location api was read for {lane}, and this tree does not invent endpoints"}
+    base = str(env.get("WAHA_URL") or "").rstrip("/")
+    if not base:
+        return {"sendable": False, "lane": lane, "why": "WAHA_URL unset: the mouth needs the session's own base url"}
+    if not str(to or "").strip():
+        return {"sendable": False, "lane": lane, "why": "a pin needs a chat to arrive in, and none was given"}
+    try:
+        lat = float(latitude)
+        lon = float(longitude)
+    except (TypeError, ValueError):
+        return {"sendable": False, "lane": lane,
+                "why": "a pin is two numbers: latitude and longitude, and one of them is not a number"}
+    if not (-90 <= lat <= 90) or not (-180 <= lon <= 180):
+        return {"sendable": False, "lane": lane,
+                "why": "outside the globe: latitude is -90 to 90 and longitude is -180 to 180",
+                "got": {"latitude": lat, "longitude": lon}}
+    name = str(title or "").strip()
+    if not name:
+        return {"sendable": False, "lane": lane,
+                "why": "waha's sendLocation has no optional title, and a nameless dot is not a place"}
+    headers = {"Content-Type": "application/json"}
+    if env.get("WAHA_API_KEY"):
+        headers["X-Api-Key"] = env["WAHA_API_KEY"]
+    body = {"session": env.get("WAHA_SESSION") or "default", "chatId": to,
+            "latitude": lat, "longitude": lon, "title": name}
+    if reply_to:
+        body["reply_to"] = reply_to
+    return {"sendable": True, "lane": lane, "transport": "http", "method": "POST",
+            "url": f"{base}/api/sendLocation", "headers": headers, "body": body,
+            "means": ("a place somebody typed, not a device's position: nothing in this tree reads a phone's "
+                      "gps, and the title is what the recipient sees before they tap the pin")}
+
+
 def plan(lane, to=None, text="", env=None, token=None, subject="", addressed=False, image=None, alt=None,
          images=None, reply_to=None, thread=None):
     """the request this lane would make, or the reason it will not. never sends.

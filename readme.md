@@ -284,6 +284,12 @@ and can forge a second card inside the first one, and no legitimate name arrives
 and no address**, because that is a name nobody can reach. a comma or a semicolon inside a name is escaped rather
 than dropped, with the backslash escaped first so the comma does not get its backslash doubled.
 
+beside it, `mouth.share_location(lane, to, latitude, longitude, title)` sends a pin: `POST /api/sendLocation`
+with the two numbers and a title, and the title is refused-if-missing because WAHA's own dto marks it required.
+zero is a coordinate, not a missing value, and there is a test for null island for exactly that reason. nothing
+here reads a device's position: a pin sent from this module is a place somebody typed, which is the difference
+between "here is the shop" and "here is the phone".
+
 what the card is not: this line's number. `share_contact` says so in its `means`, because the number inside the
 card is the other person's, and what the recipient saves is their own copy of that person.
 
